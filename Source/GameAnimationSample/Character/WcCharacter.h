@@ -15,6 +15,22 @@ class GAMEANIMATIONSAMPLE_API AWcCharacter : public ACharacter, public IAbilityS
 public:
 	AWcCharacter();
 
+	// Row name in DT_Monster for monster blueprints derived directly from this class.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category="Monster")
+	FName MonsterId = NAME_None;
+
+	// Only present for a separate cosmetic mesh. GetMesh() remains the gameplay mesh.
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Monster")
+	TObjectPtr<USkeletalMeshComponent> DisplayMesh;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster")
+	TSoftClassPtr<class UAnimInstance> RetargetAnimClass;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	UFUNCTION(BlueprintPure, Category="Animation")
+	virtual class UCharacterAnimationConfig* GetAnimationConfig() const;
+
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
@@ -37,4 +53,8 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+
+private:
+	const struct FMonsterTableRow* FindMonsterRow() const;
+	void InitializeMonsterAppearance(const FMonsterTableRow& Row);
 };

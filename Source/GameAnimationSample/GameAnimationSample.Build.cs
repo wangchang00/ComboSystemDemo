@@ -11,6 +11,7 @@ public class GameAnimationSample : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTasks", "GameplayTags" });
 
 		PrivateDependencyModuleNames.Add("PhysicsCore");
+		PrivateDependencyModuleNames.Add("AnimGraphRuntime");
 
 		// Runtime debugging UI is compiled out of Shipping and dedicated-server targets.
         bool bWithRuntimeImGui = Target.Configuration != UnrealTargetConfiguration.Shipping

@@ -1,11 +1,17 @@
 #include "WcPlayerCharacter.h"
 
 #include "EnhancedInputComponent.h"
+#include "GameAnimationSample/Data/CharacterAnimationConfig.h"
 
 AWcPlayerCharacter::AWcPlayerCharacter()
 {
 	InputManagerComp = CreateDefaultSubobject<UPlayerInputManagerComp>("InputComponent");
 	ComboSystemComponent = CreateDefaultSubobject<UComboSystemComponent>("ComboSystemComponent");
+}
+
+UCharacterAnimationConfig* AWcPlayerCharacter::GetAnimationConfig() const
+{
+	return AnimationConfig;
 }
 
 void AWcPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

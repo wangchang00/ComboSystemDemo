@@ -65,8 +65,8 @@ public:
 
 	// The notify owns configuration only. Each playback on each mesh has its own window.
 	using FWindowKey = TTuple<TWeakObjectPtr<USkeletalMeshComponent>, TWeakObjectPtr<UObject>, int32>;
-	void BeginShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes, float BaseDamage);
-	void UpdateShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes, float BaseDamage);
+	void BeginShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes, FName HitEffectId, float InlineDamage);
+	void UpdateShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes);
 	void EndShapeTrace(const FWindowKey& Key);
 
 #if WITH_EDITOR
@@ -77,8 +77,13 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+#if WITH_EDITOR
+	friend class UHitDebugSubsystem;
+#endif
 	struct FWindow
 	{
+		FName HitEffectId = NAME_None;
+		float InlineDamage = 0.f;
 		TSet<TWeakObjectPtr<AActor>> HitActors;
 		TArray<TOptional<FVector>> Previous;
 	};

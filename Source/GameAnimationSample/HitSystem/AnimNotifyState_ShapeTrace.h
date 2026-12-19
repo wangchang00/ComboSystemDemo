@@ -16,8 +16,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ShapeTrace", meta=(TitleProperty="{Shape} | {SocketName}"))
 	TArray<FDamageTraceBody> Shapes;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ShapeTrace", meta=(ClampMin="0"))
+	// None keeps the original inline damage and light impact.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ShapeTrace", meta=(GetOptions="GetHitEffectIds"))
+	FName HitEffectId = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ShapeTrace", meta=(ClampMin="0", DisplayName="Base Damage (Hit Effect ID = None)"))
 	float BaseDamage = 10.f;
+
+	UFUNCTION()
+	TArray<FString> GetHitEffectIds() const;
 
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;

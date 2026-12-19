@@ -53,7 +53,7 @@ UDamageShapeComponent::UDamageShapeComponent()
 	ObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Pawn));
 }
 
-void UDamageShapeComponent::BeginShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes, float BaseDamage)
+void UDamageShapeComponent::BeginShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes, FName HitEffectId, float InlineDamage)
 {
 	for (auto It = Windows.CreateIterator(); It; ++It)
 	{
@@ -62,11 +62,14 @@ void UDamageShapeComponent::BeginShapeTrace(const FWindowKey& Key, const TArray<
 			It.RemoveCurrent();
 		}
 	}
-	Windows.Add(Key, MakeShared<FWindow>());
-	UpdateShapeTrace(Key, Shapes, BaseDamage);
+	auto Window = MakeShared<FWindow>();
+	Window->HitEffectId = HitEffectId;
+	Window->InlineDamage = InlineDamage;
+	Windows.Add(Key, Window);
+	UpdateShapeTrace(Key, Shapes);
 }
 
-void UDamageShapeComponent::UpdateShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes, float BaseDamage)
+void UDamageShapeComponent::UpdateShapeTrace(const FWindowKey& Key, const TArray<FDamageTraceBody>& Shapes)
 {
 	USkeletalMeshComponent* Mesh = Key.Get<0>().Get();
 	AActor* OwnerActor = GetOwner();
@@ -78,7 +81,10 @@ void UDamageShapeComponent::UpdateShapeTrace(const FWindowKey& Key, const TArray
 
 	// Reactions can stop a montage and remove a window during ProcessHit.
 	const TSharedPtr<FWindow> Window = Windows.FindRef(Key);
-	if (!Window) return;
+	if (!Window)
+	{
+		return;
+	}
 	Window->Previous.SetNum(Shapes.Num());
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(DamageShape), false, OwnerActor);
 	Params.bFindInitialOverlaps = true;
@@ -120,16 +126,23 @@ void UDamageShapeComponent::UpdateShapeTrace(const FWindowKey& Key, const TArray
 		for (const FHitResult& Result : Hits)
 		{
 			AActor* Target = Result.GetActor();
-			if (!IsValid(Target) || Window->HitActors.Contains(Target)) continue;
+			if (!IsValid(Target) || Window->HitActors.Contains(Target))
+			{
+				continue;
+			}
 			if (auto* Processor = Target->FindComponentByClass<UDamageHitProcessComponent>())
 			{
 				Window->HitActors.Add(Target);
 				FDamageHitContext Context;
 				Context.Attacker = OwnerActor;
 				Context.Hit = Result;
-				Context.BaseDamage = BaseDamage;
+				Context.HitEffectId = Window->HitEffectId;
+				Context.BaseDamage = Window->InlineDamage;
 				Processor->ProcessHit(Context);
-				if (!IsValid(this) || !IsValid(Mesh) || !IsValid(OwnerActor) || Windows.FindRef(Key) != Window) return;
+				if (!IsValid(this) || !IsValid(Mesh) || !IsValid(OwnerActor) || Windows.FindRef(Key) != Window)
+				{
+					return;
+				}
 			}
 		}
 	}
@@ -152,7 +165,10 @@ void UDamageShapeComponent::DrawShapePreview(FPrimitiveDrawInterface* PDI, USkel
 	for (const FDamageTraceBody& Body : Shapes)
 	{
 		FResolvedDamageBody Pose;
-		if (!ResolveBody(*Mesh, Body, Pose)) continue;
+		if (!ResolveBody(*Mesh, Body, Pose))
+		{
+			continue;
+		}
 		const auto& Shape = Pose.Collision;
 		const FQuat& Q = Pose.Rotation;
 		switch (Body.Shape)

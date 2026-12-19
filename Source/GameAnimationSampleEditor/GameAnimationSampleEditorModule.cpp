@@ -11,6 +11,7 @@
 #include "IAssetTools.h"
 #include "PropertyEditorModule.h"
 #include "ImGuiDebugConsole/ImGuiDebugConsoleWindow.h"
+#include "ImGuiDebugConsole/HitDebugSubsystem.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
 
@@ -22,6 +23,7 @@ class FGameAnimationSampleEditorModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		UHitDebugSubsystem::InstallObservers();
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 		ComboAssetCategory = AssetTools.RegisterAdvancedAssetCategory(TEXT("GameAnimationSample"), NSLOCTEXT("ComboSystem", "AssetCategory", "Game Animation Sample"));
 
@@ -40,6 +42,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		UHitDebugSubsystem::RemoveObservers();
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
 		CloseProjectImGuiDebugConsole();

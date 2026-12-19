@@ -1,4 +1,5 @@
 #include "ImGuiDebugConsoleWindow.h"
+#include "HitSystemPanel.h"
 
 #include "Editor.h"
 #include "Engine/World.h"
@@ -78,11 +79,17 @@ namespace
 		for (int32 Index = 0; Index < Components.Num(); ++Index)
 		{
 			UPlayerInputManagerComp* Component = Components[Index];
-			if (!IsValid(Component)) continue;
+			if (!IsValid(Component))
+			{
+				continue;
+			}
 
 			const AActor* Owner = Component->GetOwner();
 			const FString Label = FString::Printf(TEXT("%s##InputComponent%d"), Owner ? *Owner->GetName() : TEXT("输入组件"), Index);
-			if (!ImGui::CollapsingHeader(TCHAR_TO_UTF8(*Label), ImGuiTreeNodeFlags_DefaultOpen)) continue;
+			if (!ImGui::CollapsingHeader(TCHAR_TO_UTF8(*Label), ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				continue;
+			}
 
 			if (Component->HasDebugLastInput())
 			{
@@ -209,7 +216,10 @@ namespace
 		{
 			for (UComboSystemComponent* Component : TInlineComponentArray<UComboSystemComponent*>(*It))
 			{
-				if (!IsValid(Component)) continue;
+				if (!IsValid(Component))
+				{
+					continue;
+				}
 				++Count;
 				const FString Label = FString::Printf(TEXT("%s / %s"), *It->GetName(), *Component->GetName());
 				ImGui::PushID(Component);
@@ -256,7 +266,10 @@ namespace
 				ImGui::PopID();
 			}
 		}
-		if (!Count) ImGui::TextUnformatted("当前世界没有 ComboSystemComponent。");
+		if (!Count)
+		{
+			ImGui::TextUnformatted("当前世界没有 ComboSystemComponent。");
+		}
 	}
 
 	void DrawDebugConsole()
@@ -288,6 +301,11 @@ namespace
 				if (ImGui::BeginTabItem("ComboSkill"))
 				{
 					DrawComboSkillPanel();
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("HitSystem"))
+				{
+					DrawHitSystemPanel(GetDebugConsoleWorld());
 					ImGui::EndTabItem();
 				}
 				ImGui::EndTabBar();
