@@ -22,8 +22,8 @@ void UAnimNotify_BlockNode::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimS
 			FStoredPreInput PreInput  = FStoredPreInput();
 			CombOwner->GetInputManagerComp()->GetBestPreInput(PreInput);
 			if (InputTags.HasTag(PreInput.InputTag))
-			{
-				// TODO: 应用预输入
+			
+				// 应用预输入
 				CombOwner->GetInputManagerComp()->InjectInput(PreInput.InputTag,PreInput.InputEvent,PreInput.InputValue,false);
 			}
 		}
