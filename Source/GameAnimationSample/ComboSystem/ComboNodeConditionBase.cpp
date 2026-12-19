@@ -5,12 +5,16 @@
 
 #include "GameAnimationSample/Character/WcPlayerCharacter.h"
 
-bool UComboNodeConditionBase::CheckCondition(AWcPlayerCharacter* Owner)
+bool UComboNodeConditionBase::CheckCondition_Implementation(AWcPlayerCharacter* Owner)
 {
 	return true;
 }
 
 FString UComboNodeConditionBase::GetConditionDebugDisplayName()
 {
-	return FString::Printf(TEXT("无效条件"));
+#if WITH_EDITORONLY_DATA
+	return GetClass()->GetDisplayNameText().ToString();
+#else
+	return GetClass()->GetName();
+#endif
 }

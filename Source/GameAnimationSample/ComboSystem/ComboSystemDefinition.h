@@ -20,7 +20,14 @@ enum class EComboTransitionType : uint8
 	Invalid UMETA(Hidden)
 };
 
-struct FComboNodeInfoData;
+struct FComboNodeInfoRunTimeData;
+
+UENUM(BlueprintType)
+enum class EComboConditionMatch : uint8
+{
+	All UMETA(DisplayName="全部满足"),
+	Any UMETA(DisplayName="任一满足")
+};
 
 USTRUCT(BlueprintType)
 struct GAMEANIMATIONSAMPLE_API FComboNodeTransition
@@ -28,16 +35,20 @@ struct GAMEANIMATIONSAMPLE_API FComboNodeTransition
 	GENERATED_BODY()
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite,DisplayName="过渡方式")
-	EComboTransitionType Type;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite,DisplayName="输入Tag",meta=(Categories = "Input"))
+	EComboTransitionType Type = EComboTransitionType::InputTrans;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite,DisplayName="输入Tag",meta=(Categories = "Input", EditCondition="Type == EComboTransitionType::InputTrans", EditConditionHides))
 	FGameplayTag InputTag;
+	/** 条件为空时直接放行。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName="条件组合")
+	EComboConditionMatch ConditionMatch = EComboConditionMatch::All;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite,DisplayName="条件",Instanced)
 	TArray<UComboNodeConditionBase*> Conditions;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite,DisplayName="优先级")
-	int32 Priority;
+	int32 Priority = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FName TargetSlotName;
-	TSharedPtr<FComboNodeInfoRunTimeData> TargetSlotPtr;
+	// RuntimeNodeByName owns the nodes. A transition may point back to its own node.
+	TWeakPtr<FComboNodeInfoRunTimeData> TargetSlotPtr;
 
 	static FComboNodeTransition InvalidTransition()
 	{
@@ -62,6 +73,9 @@ public:
 	TSubclassOf<UGameplayAbility> AbilityClass = nullptr;
 	UPROPERTY(EditAnywhere,BlueprintReadWrite,DisplayName="应用打断窗口")
 	bool bEnableBlockWindow = true;
+	/** 当前节点没有符合条件的输入流转时，允许从根节点重新起手。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName="允许输入回退到根节点")
+	bool bAllowRootFallback = true;
 	UPROPERTY(EditAnywhere,BlueprintReadWrite,DisplayName="流转情况")
 	TArray<FComboNodeTransition> Transitions;
 };
@@ -81,4 +95,5 @@ public:
 	bool bActive = false;
 	
 	FGameplayAbilitySpecHandle CurrentNodeSpec;
+	bool bHasAutoTransitions = false;
 };

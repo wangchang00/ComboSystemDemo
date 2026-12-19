@@ -8,7 +8,8 @@ public class GameAnimationSampleTarget : TargetRules
 	public GameAnimationSampleTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Game;
-		DefaultBuildSettings = BuildSettingsVersion.V5;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
 
 		ExtraModuleNames.AddRange( new string[] { "GameAnimationSample" } );
 	}

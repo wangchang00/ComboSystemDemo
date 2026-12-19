@@ -23,6 +23,26 @@ public:
 	UPROPERTY(EditAnywhere,BlueprintReadWrite)
 	FGameplayTag InputTagData;
 };
+
+// Configuration only: runtime pre-input queue behavior will be implemented separately.
+USTRUCT(BlueprintType)
+struct FPreInputConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pre Input")
+	FGameplayTag InputTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pre Input")
+	TArray<ETriggerEvent> AcceptedEvents;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pre Input")
+	float StorageTime = 0.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pre Input")
+	int32 Priority = 0;
+};
+
 UCLASS()
 class GAMEANIMATIONSAMPLE_API UPlayerInputConfig : public UDataAsset
 {
@@ -32,4 +52,7 @@ public:
 	UInputMappingContext* IMC;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TArray<FInputMappingData> InputDataMappings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pre Input")
+	TArray<FPreInputConfig> PreInputConfigs;
 };

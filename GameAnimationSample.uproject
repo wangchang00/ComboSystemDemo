@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.4",
+	"EngineAssociation": "5.9",
 	"Category": "Samples",
 	"Description": "",
 	"Modules": [
@@ -23,6 +23,10 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "ImGui",
+			"Enabled": true
+		},
 		{
 			"Name": "ModelingToolsEditorMode",
 			"Enabled": true,

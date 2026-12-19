@@ -10,7 +10,16 @@ public class GameAnimationSample : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTasks", "GameplayTags" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] {});
+		PrivateDependencyModuleNames.Add("PhysicsCore");
+
+		// Runtime debugging UI is compiled out of Shipping and dedicated-server targets.
+        bool bWithRuntimeImGui = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && Target.Type != TargetType.Server;
+        PublicDefinitions.Add("WITH_RUNTIME_IMGUI=" + (bWithRuntimeImGui ? "1" : "0"));
+        if (bWithRuntimeImGui)
+        {
+            PrivateDependencyModuleNames.Add("ImGui");
+        }
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
