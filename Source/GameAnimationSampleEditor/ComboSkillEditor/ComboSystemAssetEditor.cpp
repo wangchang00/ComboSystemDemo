@@ -11,8 +11,17 @@
 #include "ComboSystemGraphNode.h"
 #include "ComboSystemGraphSchema.h"
 #include "SComboFlowDebugBar.h"
+#include "SComboFlowPreview.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Text/STextBlock.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphUtilities.h"
+#include "Engine/Blueprint.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "GameAnimationSample/GAS/WcGameplayAbility.h"
+#include "../SkillEditor/WcSkillEditor.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "GameAnimationSample/ComboSystem/ComboSystemAsset.h"
@@ -25,6 +34,7 @@
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBox.h"
 
 const FName FComboSystemAssetEditor::GraphTabId(TEXT("ComboSystemAssetEditor_Graph"));
@@ -148,7 +158,8 @@ void FComboSystemAssetEditor::RegisterTabSpawners(const TSharedRef<FTabManager>&
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
 	InTabManager->RegisterTabSpawner(OutlineTabId, FOnSpawnTab::CreateSP(this, &FComboSystemAssetEditor::SpawnOutlineTab))
-		.SetDisplayName(FText::FromString(TEXT("图表")));
+		.SetDisplayName(FText::FromString(TEXT("图表")))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"));
 
 	InTabManager->RegisterTabSpawner(GraphTabId, FOnSpawnTab::CreateSP(this, &FComboSystemAssetEditor::SpawnGraphTab))
 		.SetDisplayName(NSLOCTEXT("ComboSystemAssetEditor", "GraphTab", "连击图"));
@@ -180,6 +191,8 @@ FString FComboSystemAssetEditor::GetReferencerName() const
 TSharedRef<SDockTab> FComboSystemAssetEditor::SpawnGraphTab(const FSpawnTabArgs& Args)
 {
 	Canvas = SNew(SBox);
+	ComboPreview.Reset();
+	PreviewBox = SNew(SBox).Visibility(EVisibility::Collapsed);
 	DebugBar = SNew(SComboFlowDebugBar)
 		.OnLocate(this, &FComboSystemAssetEditor::FocusItem);
 	RebuildCanvas();
@@ -187,9 +200,101 @@ TSharedRef<SDockTab> FComboSystemAssetEditor::SpawnGraphTab(const FSpawnTabArgs&
 		.Label(TAttribute<FText>::CreateSP(this, &FComboSystemAssetEditor::GetPageTitle))
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[ DebugBar.ToSharedRef() ]
-			+ SVerticalBox::Slot().FillHeight(1)[ Canvas.ToSharedRef() ]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1)[DebugBar.ToSharedRef()]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(4, 5)
+				[
+					SNew(SCheckBox).Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+					.IsChecked_Lambda([this] { return bPreviewEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.ToolTipText(FText::FromString(TEXT("开启后单击技能节点，在图表右侧预览连招")))
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+					{
+						bPreviewEnabled = State == ECheckBoxState::Checked;
+						if (!bPreviewEnabled)
+						{
+							PreviewBox->SetVisibility(EVisibility::Collapsed);
+							if (ComboPreview) ComboPreview->Reset();
+						}
+						else if (GraphEditor && GraphEditor->GetSelectedNodes().Num() == 1)
+						{
+							for (auto* Object : GraphEditor->GetSelectedNodes()) PreviewSelection(Cast<UEdGraphNode>(Object));
+						}
+					})
+					[SNew(STextBlock).Text(FText::FromString(TEXT("连招预览")))]
+				]
+			]
+			+ SVerticalBox::Slot().FillHeight(1)
+			[
+				SNew(SSplitter)
+				+ SSplitter::Slot().Value(0.58f).MinSize(240.f)[Canvas.ToSharedRef()]
+				+ SSplitter::Slot().Value(0.42f).MinSize(420.f)[PreviewBox.ToSharedRef()]
+			]
 		];
+}
+
+void FComboSystemAssetEditor::PreviewSelection(UEdGraphNode* Node)
+{
+	if (!bPreviewEnabled || !PreviewBox || !Node) return;
+	auto* Slot = UComboSystemGraphSchema::ResolveTargetSlot(Node);
+	if (!Slot) return;
+	if (!ComboPreview)
+	{
+		SAssignNew(ComboPreview, SComboFlowPreview).OnFollow(this, &FComboSystemAssetEditor::FollowPreview);
+		PreviewBox->SetContent(ComboPreview.ToSharedRef());
+	}
+	PreviewBox->SetVisibility(EVisibility::Visible);
+	ComboPreview->Start(Slot);
+}
+
+void FComboSystemAssetEditor::FollowPreview(UEdGraphNode* Node)
+{
+	if (!IsValid(Node)) return;
+	SwitchPage(Cast<UComboSystemGraph>(Node->GetGraph()));
+	if (GraphEditor) GraphEditor->JumpToNode(Node, false, false);
+}
+
+void FComboSystemAssetEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
+{
+	const auto* Slot = Cast<UComboSystemGraphNode>(Node);
+	if (!Slot || Slot->IsA<UComboSystemGraphEntryNode>() || Slot->IsA<UComboSystemGraphJumpNode>())
+	{
+		return;
+	}
+
+	UClass* AbilityClass = Slot->NodeData.AbilityClass.Get();
+	UBlueprint* Blueprint = AbilityClass ? Cast<UBlueprint>(AbilityClass->ClassGeneratedBy) : nullptr;
+	if (!IsValid(Blueprint) || !AbilityClass->IsChildOf(UWcGameplayAbility::StaticClass()))
+	{
+		FNotificationInfo Info(AbilityClass
+			? NSLOCTEXT("ComboFlow", "UnsupportedSkill", "技能编辑器仅支持继承自 WcGameplayAbility 的技能蓝图。")
+			: NSLOCTEXT("ComboFlow", "MissingSkill", "请先在节点详情中设置技能类。"));
+		Info.ExpireDuration = 3.f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+		return;
+	}
+
+	const TSharedPtr<FTabManager> LocalTabs = GetTabManager();
+	if (TSharedPtr<SDockTab> Existing = SkillTabs.FindRef(Blueprint).Pin())
+	{
+		LocalTabs->DrawAttention(Existing.ToSharedRef());
+		return;
+	}
+
+	const TWeakObjectPtr<UBlueprint> Key(Blueprint);
+	TSharedRef<SDockTab> SkillTab = SNew(SDockTab)
+		.TabRole(ETabRole::DocumentTab)
+		.Label_Lambda([Key] { return FText::FromString(GetNameSafe(Key.Get())); })
+		[
+			WcSkillEditor::CreateContent(Blueprint)
+		];
+	SkillTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSPLambda(this, [this, Key](TSharedRef<SDockTab>)
+	{
+		SkillTabs.Remove(Key);
+	}));
+	SkillTabs.Add(Key, SkillTab);
+	LocalTabs->InsertNewDocumentTab(GraphTabId, TEXT("ComboFlow_Skill"), FTabManager::FLiveTabSearch(GraphTabId), SkillTab);
 }
 
 void FComboSystemAssetEditor::RebuildCanvas()
@@ -199,6 +304,7 @@ void FComboSystemAssetEditor::RebuildCanvas()
 	FGraphAppearanceInfo AppearanceInfo;
 
 	SGraphEditor::FGraphEditorEvents GraphEvents;
+	GraphEvents.OnNodeDoubleClicked.BindSP(this, &FComboSystemAssetEditor::OnNodeDoubleClicked);
 	GraphEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FComboSystemAssetEditor::OnSelectedNodesChanged);
 
 	SAssignNew(GraphEditor, SGraphEditor)
@@ -239,7 +345,7 @@ void FComboSystemAssetEditor::PostUndo(bool bSuccess)
 	if (!bSuccess || !ComboAsset || !ActiveGraph) return;
 	auto* Main = CastChecked<UComboSystemGraph>(ComboAsset->ComboGraph);
 	if (ActiveGraph != Main && !Main->SubGraphs.Contains(ActiveGraph.Get())) SwitchPage(Main);
-	RefreshPages();
+	if (ComboPreview && bPreviewEnabled) ComboPreview->Refresh();
 	RefreshOutline();
 }
 
@@ -351,6 +457,7 @@ void FComboSystemAssetEditor::OnGraphChanged(const FEdGraphEditAction& Action)
 		return;
 	}
 	SyncAssetDataFromGraph();
+	if (ComboPreview && bPreviewEnabled) ComboPreview->Refresh();
 	RefreshOutline();
 }
 
@@ -366,6 +473,7 @@ void FComboSystemAssetEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSe
 		for (UObject* SelectedObject : NewSelection)
 		{
 			DetailsView->SetObject(SelectedObject);
+			PreviewSelection(Cast<UEdGraphNode>(SelectedObject));
 			return;
 		}
 	}

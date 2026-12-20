@@ -34,7 +34,7 @@ namespace
 			{
 				return TEXT("未扣血");
 			}
-			return Hit.bBlocking ? TEXT("格挡受伤") : TEXT("命中");
+			return TEXT("命中");
 		}
 		return TEXT("未知");
 	}
@@ -55,7 +55,6 @@ namespace
 		Hit.Target = Target->GetFName();
 		Hit.EffectId = Context.HitEffectId;
 		Hit.Bone = Context.Hit.BoneName;
-		Hit.bBlocking = Processor.bBlocking;
 		Hit.HealthBefore = ReadHealth(Target);
 
 		// Called synchronously before ProcessHit returns. No context reference escapes the call.

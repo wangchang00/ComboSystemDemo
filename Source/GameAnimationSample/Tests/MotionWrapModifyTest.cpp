@@ -1,0 +1,76 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "../ComboSystem/Notify/MotionWrapModify.h"
+#include "Animation/AnimMontage.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "MotionWarpingCharacterAdapter.h"
+#include "MotionWarpingComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMotionWrapModifyTest, "GameAnimationSample.ComboSkill.MotionWrapModify",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMotionWrapModifyTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+	};
+
+	ACharacter* Player = World->SpawnActor<ACharacter>();
+	if (!TestNotNull(TEXT("Player"), Player))
+	{
+		return false;
+	}
+	auto* Warping = NewObject<UMotionWarpingComponent>(Player);
+	Warping->CreateOwnerAdapter<UMotionWarpingCharacterAdapter>()->SetCharacter(Player);
+	auto* Notify = NewObject<UAnimNotifyState_MotionWrapModify>();
+	auto* Modifier = Cast<UMotionWrapModify_ToMoveInput>(Notify->AddRootMotionModifier(Warping, NewObject<UAnimMontage>(), 0.f, 1.f, 0));
+	if (!TestNotNull(TEXT("Input modifier instantiated from notify"), Modifier))
+	{
+		return false;
+	}
+
+	const FTransform Original(FRotator(0, 15, 0), FVector(10, 2, 1));
+	Modifier->CurrentPosition = 0.5f;
+	Player->AddMovementInput(FVector::RightVector, 0.1f, true);
+	Player->ConsumeMovementInputVector();
+	TestTrue(TEXT("Dead zone preserves root motion"), Modifier->ProcessRootMotion(Original, 0.5f).Equals(Original));
+
+	Player->AddMovementInput(FVector::RightVector, 1.f, true);
+	Player->ConsumeMovementInputVector();
+	const FTransform Half = Modifier->ProcessRootMotion(Original, 0.5f);
+	TestTrue(TEXT("Halfway to right"), Half.Rotator().Equals(FRotator(0, 45, 0)));
+	TestTrue(TEXT("Translation preserved"), Half.GetTranslation().Equals(Original.GetTranslation()));
+
+	Player->SetActorRotation(FRotator(0, 170, 0));
+	Player->AddMovementInput(FRotator(0, -170, 0).Vector(), 1.f, true);
+	Player->ConsumeMovementInputVector();
+	Modifier->PreviousPosition = 0.5f;
+	Modifier->CurrentPosition = 1.01f;
+	const FTransform End = Modifier->ProcessRootMotion(Original, 0.51f);
+	TestTrue(TEXT("New direction across yaw boundary"), End.Rotator().Equals(FRotator(0, 20, 0)));
+
+	Modifier->MaxTurnSpeed = 60.f;
+	const FTransform Limited = Modifier->ProcessRootMotion(Original, 0.1f);
+	TestTrue(TEXT("Final frame respects turn speed"), Limited.Rotator().Equals(FRotator(0, 6, 0)));
+	Player->AddMovementInput(FVector::RightVector, 1.f, true);
+	Player->ConsumeMovementInputVector();
+	const FTransform Left = Modifier->ProcessRootMotion(Original, 0.05f);
+	TestTrue(TEXT("Left turn scales with frame time"), Left.Rotator().Equals(FRotator(0, -3, 0)));
+	Modifier->MaxTurnSpeed = 0.f;
+	TestTrue(TEXT("Zero speed prevents turning"), Modifier->ProcessRootMotion(Original, 0.1f).Rotator().IsNearlyZero());
+
+	Player->ConsumeMovementInputVector();
+	TestTrue(TEXT("Release preserves root motion"), Modifier->ProcessRootMotion(Original, 0.51f).Equals(Original));
+	return true;
+}
+
+#endif

@@ -326,7 +326,11 @@ void SComboSystemGraphNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeF
 bool SComboSystemGraphNode::IsLive() const
 {
 	const auto* Graph = GraphNode ? Cast<UComboSystemGraph>(GraphNode->GetGraph()) : nullptr;
-	if (!Graph || Graph->ActiveSlot.IsNone()) return false;
+	if (!Graph) return false;
+	if (Graph->ActiveSlot.IsNone())
+	{
+		return Graph->PreviewNode.Get() == GraphNode || Graph->PreviewEdge.Get() == GraphNode;
+	}
 	const auto* Recent = Graph->RecentEdge.Get();
 	if (GraphNode->IsA<UComboSystemGraphEdge>()) return GraphNode == Recent;
 	if (GraphNode->IsA<UComboSystemGraphJumpNode>()) return Recent && Recent->TargetNodeGuid == GraphNode->NodeGuid;

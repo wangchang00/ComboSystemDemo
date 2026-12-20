@@ -65,7 +65,7 @@ bool FDamagePipelineTest::RunTest(const FString& Parameters)
 	Second.SetNotifyInstanceID(2);
 	Notify->Shapes.AddDefaulted_GetRef().Shape = EDamageTraceShape::Box;
 	Notify->Shapes.AddDefaulted_GetRef().Shape = EDamageTraceShape::Capsule;
-	Notify->BaseDamage = 40.f;
+	Notify->BaseDamage = 10.f;
 #if WITH_EDITOR
 	// Capture the wire primitives submitted by Persona without requiring a GPU.
 	struct FPreviewLines : FSimpleElementCollector
@@ -98,13 +98,12 @@ bool FDamagePipelineTest::RunTest(const FString& Parameters)
 	{
 		return Target->AttributeSet->GetHealth();
 	};
-	Target->DamageHitProcessComponent->bBlocking = true;
 	Target->DamageCaculateComponent->Armor = 2.f;
 	Notify->NotifyBegin(Mesh, nullptr, 1.f, First);
 	TestEqual(TEXT("Out of range"), Health(), 100.f);
 	Mesh->SetWorldLocation(FVector(500, 0, 0));
 	Notify->NotifyTick(Mesh, nullptr, 0.016f, First);
-	TestEqual(TEXT("Sweep applies block before armor"), Health(), 92.f);
+	TestEqual(TEXT("Sweep subtracts armor from base damage"), Health(), 92.f);
 	Mesh->SetWorldLocation(Target->GetActorLocation());
 	Notify->NotifyTick(Mesh, nullptr, 0.016f, First);
 	TestEqual(TEXT("One hit per attack"), Health(), 92.f);
@@ -115,7 +114,6 @@ bool FDamagePipelineTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("First playback retains history"), Health(), 84.f);
 	Notify->NotifyEnd(Mesh, nullptr, First);
 
-	Target->DamageHitProcessComponent->bBlocking = false;
 	Target->DamageHitProcessComponent->bInvulnerable = true;
 	Notify->BaseDamage = 20.f;
 	Notify->NotifyBegin(Mesh, nullptr, 1.f, First);

@@ -28,7 +28,6 @@ bool FHitObservationTest::RunTest(const FString& Parameters)
 
 	Target->ASCComponent->InitAbilityActorInfo(Target, Target);
 	Target->ASCComponent->AddAttributeSetSubobject(Target->AttributeSet);
-	Target->DamageHitProcessComponent->bBlocking = true;
 	Target->DamageCaculateComponent->Armor = 2.f;
 	auto* Trace = Source->DamageShapeComponent.Get();
 	const UDamageShapeComponent::FWindowKey Key(Source->GetMesh(), Trace, 7);
@@ -50,9 +49,9 @@ bool FHitObservationTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("Applied damage"), Records.Last().Applied, 8.f);
+	TestEqual(TEXT("Applied damage"), Records.Last().Applied, 38.f);
 	TestEqual(TEXT("Before"), Records.Last().HealthBefore.Get(-1.f), 100.f);
-	TestEqual(TEXT("After"), Records.Last().HealthAfter.Get(-1.f), 92.f);
+	TestEqual(TEXT("After"), Records.Last().HealthAfter.Get(-1.f), 62.f);
 	TestNotNull(TEXT("Reaction diagnostics"), Debug->LastReaction(Target->DamageHitProcessComponent));
 
 	FDamageHitContext Context;
@@ -67,7 +66,7 @@ bool FHitObservationTest::RunTest(const FString& Parameters)
 	Target->DamageHitProcessComponent->bInvulnerable = false;
 	Context.HitEffectId = NAME_None;
 	Context.Impact = EHitImpact::Heavy;
-	Context.BaseDamage = 40.f;
+	Context.BaseDamage = 10.f;
 	Target->DamageHitProcessComponent->ProcessHit(Context);
 	TestEqual(TEXT("Impact recorded"), Records.Last().Impact, Context.Impact);
 	Debug->Clear();

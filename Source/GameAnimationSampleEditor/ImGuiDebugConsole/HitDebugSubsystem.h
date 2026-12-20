@@ -23,7 +23,6 @@ struct FHitDebugRecord
 	float Applied = 0.f;
 	TOptional<float> HealthBefore;
 	TOptional<float> HealthAfter;
-	bool bBlocking = false;
 };
 
 UCLASS(Transient)

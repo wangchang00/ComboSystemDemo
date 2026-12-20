@@ -1,6 +1,7 @@
 #include "ComboSystemAssetEditor.h"
 
 #include "ComboSystemGraph.h"
+#include "SComboFlowPreview.h"
 #include "ComboSystemGraphEntryNode.h"
 #include "ComboSystemGraphSchema.h"
 #include "GameAnimationSample/ComboSystem/ComboSystemAsset.h"
@@ -8,6 +9,9 @@
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -16,50 +20,54 @@ FText FComboSystemAssetEditor::GetPageTitle() const
 	return ActiveGraph ? FText::FromString(ActiveGraph->PageName) : FText::GetEmpty();
 }
 
-void FComboSystemAssetEditor::RefreshPages()
+TSharedRef<SWidget> FComboSystemAssetEditor::MakePageHeader(UComboSystemGraph* Page)
 {
-	if (!PagesBox || !ActiveGraph) return;
-	PagesBox->ClearChildren();
-	for (auto* Page : UComboSystemGraph::GetPages(ActiveGraph))
+	TWeakObjectPtr<UComboSystemGraph> WeakPage(Page);
+	TSharedPtr<SInlineEditableTextBlock> Name;
+	auto Row = SNew(SHorizontalBox);
+	auto ActionVisibility = [WeakRow = Row.ToWeakPtr()]
 	{
-		TWeakObjectPtr<UComboSystemGraph> WeakPage(Page);
-		TSharedPtr<SInlineEditableTextBlock> Name;
-		auto Row = SNew(SHorizontalBox);
-		Row->AddSlot().FillWidth(1)
+		const auto Pinned = WeakRow.Pin();
+		return Pinned && Pinned->IsHovered() ? EVisibility::Visible : EVisibility::Hidden;
+	};
+	Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
+	[SNew(SImage).Image(FAppStyle::GetBrush("GraphEditor.EventGraph_16x"))];
+	Row->AddSlot().FillWidth(1)
+	[
+		SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.ContentPadding(FMargin(3, 2))
+		.OnClicked(this, &FComboSystemAssetEditor::OpenPage, WeakPage)
 		[
-			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.ContentPadding(FMargin(6, 4))
-			.OnClicked(this, &FComboSystemAssetEditor::OpenPage, WeakPage)
-			[
-				SAssignNew(Name, SInlineEditableTextBlock)
-				.ToolTipText_Lambda([WeakPage] { return WeakPage.IsValid() ? FText::FromString(WeakPage->PageName) : FText::GetEmpty(); })
-				.Text_Lambda([WeakPage] { return WeakPage.IsValid() ? FText::FromString(WeakPage->PageName) : FText::GetEmpty(); })
-				.ColorAndOpacity_Lambda([WeakPage, Editor = SharedThis(this).ToWeakPtr()] {
-					const auto Owner = Editor.Pin();
-					return Owner && WeakPage.Get() == Owner->ActiveGraph ? FSlateColor(FLinearColor(.18f, .8f, 1.f)) : FSlateColor::UseForeground();
-				})
-				.OnVerifyTextChanged(this, &FComboSystemAssetEditor::VerifyPageName, WeakPage)
-				.OnTextCommitted(this, &FComboSystemAssetEditor::RenamePage, WeakPage)
-			]
-		];
+			SAssignNew(Name, SInlineEditableTextBlock)
+			.ToolTipText_Lambda([WeakPage] { return WeakPage.IsValid() ? FText::FromString(WeakPage->PageName) : FText::GetEmpty(); })
+			.Text_Lambda([WeakPage] { return WeakPage.IsValid() ? FText::FromString(WeakPage->PageName) : FText::GetEmpty(); })
+			.ColorAndOpacity_Lambda([WeakPage, Editor = SharedThis(this).ToWeakPtr()] {
+				const auto Owner = Editor.Pin();
+				return Owner && WeakPage.Get() == Owner->ActiveGraph ? FSlateColor(FLinearColor(.18f, .8f, 1.f)) : FSlateColor::UseForeground();
+			})
+			.OnVerifyTextChanged(this, &FComboSystemAssetEditor::VerifyPageName, WeakPage)
+			.OnTextCommitted(this, &FComboSystemAssetEditor::RenamePage, WeakPage)
+		]
+	];
+	Row->AddSlot().AutoWidth()
+	[
+		SNew(SButton).ButtonStyle(FAppStyle::Get(), "SimpleButton").Visibility_Lambda(ActionVisibility)
+		.ContentPadding(2).ToolTipText(FText::FromString(TEXT("重命名图表")))
+		.OnClicked_Lambda([Name] { Name->EnterEditingMode(); return FReply::Handled(); })
+		[SNew(SImage).Image(FAppStyle::GetBrush("Icons.Edit"))]
+	];
+	if (Page != ComboAsset->ComboGraph)
+	{
 		Row->AddSlot().AutoWidth()
 		[
-			SNew(SButton).ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.Text(FText::FromString(TEXT("改名")))
-			.OnClicked_Lambda([Name] { Name->EnterEditingMode(); return FReply::Handled(); })
+			SNew(SButton).ButtonStyle(FAppStyle::Get(), "SimpleButton").Visibility_Lambda(ActionVisibility)
+			.ContentPadding(2).ToolTipText(FText::FromString(TEXT("删除图表")))
+			.OnClicked(this, &FComboSystemAssetEditor::DeletePage, WeakPage)
+			[SNew(SImage).Image(FAppStyle::GetBrush("Icons.Delete"))]
 		];
-		if (Page != ComboAsset->ComboGraph)
-		{
-			Row->AddSlot().AutoWidth()
-			[
-				SNew(SButton).ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.Text(FText::FromString(TEXT("×"))).ToolTipText(FText::FromString(TEXT("删除图表")))
-				.OnClicked(this, &FComboSystemAssetEditor::DeletePage, WeakPage)
-			];
-		}
-		PagesBox->AddSlot().AutoHeight()[Row];
 	}
+	return Row;
 }
 
 FReply FComboSystemAssetEditor::OpenPage(TWeakObjectPtr<UComboSystemGraph> Page)
@@ -90,7 +98,8 @@ FReply FComboSystemAssetEditor::AddPage()
 	FComboGraphSchemaAction_NewNode Entry;
 	Entry.bCreateEntryNode = true;
 	Entry.PerformAction(NewPage, nullptr, FVector2D::ZeroVector, false);
-	RefreshPages();
+	if (GraphSection) GraphSection->SetExpanded(true);
+	if (OutlineSearch) OutlineSearch->SetText(FText::GetEmpty());
 	return OpenPage(NewPage);
 }
 
@@ -134,8 +143,8 @@ FReply FComboSystemAssetEditor::DeletePage(TWeakObjectPtr<UComboSystemGraph> Pag
 	Main->Modify();
 	if (ActiveGraph == Page.Get()) SwitchPage(Main);
 	Main->SubGraphs.Remove(Page.Get());
+	if (ComboPreview && bPreviewEnabled) ComboPreview->Refresh();
 	SyncAssetDataFromGraph();
-	RefreshPages();
 	RefreshOutline();
 	return FReply::Handled();
 }

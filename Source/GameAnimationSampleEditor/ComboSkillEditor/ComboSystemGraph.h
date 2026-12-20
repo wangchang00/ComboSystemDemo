@@ -26,6 +26,8 @@ public:
 	void UpdateDebugView(UComboSystemComponent* Target);
 	FName ActiveSlot;
 	TWeakObjectPtr<UComboSystemGraphEdge> RecentEdge;
+	TWeakObjectPtr<UEdGraphNode> PreviewNode;
+	TWeakObjectPtr<UComboSystemGraphEdge> PreviewEdge;
 private:
 	FName LastSource;
 	FName LastTarget;

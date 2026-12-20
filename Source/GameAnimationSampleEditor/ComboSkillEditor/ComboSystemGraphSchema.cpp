@@ -27,7 +27,7 @@ namespace
 			FConnectionDrawingPolicy::DetermineWiringStyle(Output, Input, Params);
 			if (!Output || !Input || !Output->GetOwningNode() || !Input->GetOwningNode()) return;
 			const auto* Graph = Cast<UComboSystemGraph>(Output->GetOwningNode()->GetGraph());
-			const auto* Edge = Graph ? Graph->RecentEdge.Get() : nullptr;
+			const auto* Edge = Graph ? (Graph->ActiveSlot.IsNone() ? Graph->PreviewEdge.Get() : Graph->RecentEdge.Get()) : nullptr;
 			if (Edge && Edge->SourceNodeGuid == Output->GetOwningNode()->NodeGuid && Edge->SourcePinName == Output->PinName
 				&& Edge->TargetNodeGuid == Input->GetOwningNode()->NodeGuid)
 			{

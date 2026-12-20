@@ -29,12 +29,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hit")
 	bool bInvulnerable = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hit")
-	bool bBlocking = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hit", meta=(ClampMin="0", ClampMax="1"))
-	float BlockMultiplier = 0.25f;
-
 	// Return false to reject the hit. Changes to Context reach the calculator.
 	UFUNCTION(BlueprintNativeEvent, Category="Hit")
 	bool PrepareHit(UPARAM(ref) FDamageHitContext& Context);

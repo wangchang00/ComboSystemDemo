@@ -6,6 +6,13 @@
 #include "ComboSystemGraphEntryNode.h"
 #include "ComboSystemGraphJumpNode.h"
 #include "ComboSystemGraphSchema.h"
+#include "SComboFlowPreview.h"
+#include "../SkillEditor/SWcSkillViewport.h"
+#include "Animation/AnimMontage.h"
+#include "Engine/Blueprint.h"
+#include "GameAnimationSample/GAS/WcGameplayAbility.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "GameAnimationSample/ComboSystem/ComboSystemAsset.h"
 #include "GameAnimationSample/ComboSystem/Condition/ComboCondition_ElapsedTime.h"
 #include "GameAnimationSample/ComboSystem/Condition/ComboCondition_ComboCount.h"
@@ -76,6 +83,58 @@ bool FComboPagesTest::RunTest(const FString&)
 	TestTrue(TEXT("Active page"), Ed->ActiveGraph == Page);
 	TestTrue(TEXT("Cross graph raw pins disallowed"), Page->GetSchema()->CanCreateConnection(A->GetOutputPins()[0], B->GetInputPin()).Response == CONNECT_RESPONSE_DISALLOW);
 	TestEqual(TEXT("Page title"), Ed->GetPageTitle().ToString(), FString(TEXT("空中连段")));
+	Ed->OnNodeDoubleClicked(Entry);
+	Ed->OnNodeDoubleClicked(Jump);
+	TestTrue(TEXT("Structural nodes do not open skills"), Ed->SkillTabs.IsEmpty());
+	auto* Skill = FKismetEditorUtilities::CreateBlueprint(UWcGameplayAbility::StaticClass(), GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("DockTestSkill")), BPTYPE_Normal);
+	if (!TestNotNull(TEXT("Test skill"), Skill)) return false;
+	B->NodeData.AbilityClass = Skill->GeneratedClass.Get();
+	Ed->OnNodeDoubleClicked(B);
+	const auto GraphTab = Ed->GetTabManager()->FindExistingLiveTab(Ed->GraphTabId);
+	const auto SkillTab = Ed->SkillTabs.FindRef(Skill).Pin();
+	if (!TestTrue(TEXT("Both tabs exist"), GraphTab && SkillTab)) return false;
+	TestTrue(TEXT("Skill docks with graph"), GraphTab->GetParentDockTabStack().IsValid()
+		&& GraphTab->GetParentDockTabStack() == SkillTab->GetParentDockTabStack());
+	GraphTab->ActivateInParent(ETabActivationCause::SetDirectly);
+	A->NodeData.AbilityClass = B->NodeData.AbilityClass;
+	auto* Montage = LoadObject<UAnimMontage>(nullptr,
+		TEXT("/Game/Grruzam_Fighter_Pack/Animations/Fighter/2_Attacks/1__3Combos/Root/Anim_Fighter_Attack_3combo_1_Root_Montage.Anim_Fighter_Attack_3combo_1_Root_Montage"));
+	if (!TestNotNull(TEXT("Combo preview montage"), Montage)) return false;
+	Skill->GeneratedClass->GetDefaultObject<UWcGameplayAbility>()->PreviewMontage = Montage;
+	Ed->PreviewSelection(B);
+	auto Preview = Ed->ComboPreview;
+	if (!TestTrue(TEXT("Select to preview"), Preview && Preview->Current.Get() == B && Preview->View->CanPlay())) return false;
+	TestTrue(TEXT("Resolve cross-page transition"), Preview->Branches.Num() == 1 && Preview->Branches[0].Target.Get() == A);
+	Preview->OpenTransition();
+	if (!TestNotNull(TEXT("Preview chosen edge"), Preview->View->GetTransition())) return false;
+	Preview->EditTiming(0.1f, 0.05f);
+	Preview->View->EndTransition();
+	Preview->OpenTransition();
+	if (!TestNotNull(TEXT("Reopen chosen edge"), Preview->View->GetTransition())) return false;
+	TestEqual(TEXT("Remember cut per edge"), Preview->View->GetTransition()->Cut, 0.1f);
+	TestEqual(TEXT("Remember blend per edge"), Preview->View->GetTransition()->Blend, 0.05f);
+	Preview->View->EndTransition();
+	Preview->bChain = true;
+	Preview->View->ScrubTo(Preview->View->Duration());
+	Preview->OnFinished();
+	TestTrue(TEXT("Same ability restarts on next node"), Preview->Current.Get() == A && Preview->View->GetPosition() == 0.f && Preview->View->IsPlaying());
+	TestTrue(TEXT("Follow preview across pages"), Ed->ActiveGraph == Main && Main->PreviewNode.Get() == A && Page->PreviewEdge.Get() == Edge);
+	Preview->Start(B);
+	Preview->View->ScrubTo(0.1f);
+	Preview->Visited.Add(A->NodeGuid);
+	Preview->Advance(false);
+	TestTrue(TEXT("Auto preview stops before revisiting node"), Preview->Current.Get() == B);
+	Preview->Advance(true);
+	TestTrue(TEXT("Manual cut to next node"), Preview->Current.Get() == A);
+	Preview->Reset();
+	TestTrue(TEXT("Preview releases highlights"), !Main->PreviewNode.IsValid() && !Page->PreviewEdge.IsValid());
+	Ed->OnNodeDoubleClicked(A);
+	TestTrue(TEXT("Shared skill refocuses same tab"), SkillTab->IsForeground() && Ed->SkillTabs.FindRef(Skill).Pin() == SkillTab);
+	SkillTab->RequestCloseTab();
+	TestTrue(TEXT("Closed tab removed"), Ed->SkillTabs.IsEmpty());
+	Ed->OnNodeDoubleClicked(B);
+	TestTrue(TEXT("Reopen creates new tab"), Ed->SkillTabs.FindRef(Skill).IsValid() && Ed->SkillTabs.FindRef(Skill).Pin() != SkillTab);
 	return true;
 }
 #endif

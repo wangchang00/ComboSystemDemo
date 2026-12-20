@@ -10,6 +10,7 @@ public class GameAnimationSample : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTasks", "GameplayTags" });
 
+		PublicDependencyModuleNames.Add("MotionWarping");
 		PrivateDependencyModuleNames.Add("PhysicsCore");
 		PrivateDependencyModuleNames.Add("AnimGraphRuntime");
 

@@ -13,7 +13,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Layout/SBox.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -22,23 +22,12 @@ TSharedRef<SDockTab> FComboSystemAssetEditor::SpawnOutlineTab(const FSpawnTabArg
 	auto Tab = SNew(SDockTab).Label(FText::FromString(TEXT("图表")))
 	[
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(6, 4)
-		[
-			SNew(SButton).Text(FText::FromString(TEXT("+ 新建图表"))).HAlign(HAlign_Center)
-			.ToolTipText(FText::FromString(TEXT("新建独立画布。各图表共享起点和技能槽，可使用跳转节点跨图流转。")))
-			.OnClicked(this, &FComboSystemAssetEditor::AddPage)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(4, 0)
-		[
-			SNew(SBox).MaxDesiredHeight(126)
-			[ SNew(SScrollBox) + SScrollBox::Slot()[ SAssignNew(PagesBox, SVerticalBox) ] ]
-		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(5)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1)
 			[
-				SNew(SSearchBox)
+				SAssignNew(OutlineSearch, SSearchBox)
 				.HintText(FText::FromString(TEXT("搜索所有图表")))
 				.ToolTipText(FText::FromString(TEXT("按节点名、技能、输入标签、条件或注释搜索，回车定位首条结果。")))
 				.InitialText(FText::FromString(Filter))
@@ -54,9 +43,29 @@ TSharedRef<SDockTab> FComboSystemAssetEditor::SpawnOutlineTab(const FSpawnTabArg
 			]
 		]
 		+ SVerticalBox::Slot().FillHeight(1)
-		[ SAssignNew(Outline, SScrollBox) ]
+		[
+			SAssignNew(GraphSection, SExpandableArea)
+			.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.046f, 0.046f, 0.046f))
+			.BodyBorderImage(FAppStyle::GetBrush("NoBrush"))
+			.HeaderPadding(FMargin(5, 2))
+			.Padding(0)
+			.HeaderContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[SNew(STextBlock).Text(FText::FromString(TEXT("图表"))).Font(FAppStyle::GetFontStyle("BoldFont"))]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton).ButtonStyle(FAppStyle::Get(), "SimpleButton").ContentPadding(3)
+					.ToolTipText(FText::FromString(TEXT("新建连招图表")))
+					.OnClicked(this, &FComboSystemAssetEditor::AddPage)
+					[SNew(SImage).Image(FAppStyle::GetBrush("Icons.PlusCircle"))]
+				]
+			]
+			.BodyContent()[SAssignNew(Outline, SScrollBox)]
+		]
 	];
-	RefreshPages();
 	RefreshOutline();
 	return Tab;
 }
@@ -64,6 +73,7 @@ TSharedRef<SDockTab> FComboSystemAssetEditor::SpawnOutlineTab(const FSpawnTabArg
 void FComboSystemAssetEditor::FilterOutline(const FText& Text)
 {
 	Filter = Text.ToString().TrimStartAndEnd();
+	if (GraphSection && !Filter.IsEmpty()) GraphSection->SetExpanded(true);
 	RefreshOutline();
 	if (Outline) Outline->ScrollToStart();
 }
@@ -88,20 +98,15 @@ void FComboSystemAssetEditor::RefreshOutline()
 	if (!Outline || !ComboAsset || !ActiveGraph) return;
 	Outline->ClearChildren();
 	FirstMatch.Reset();
-	TArray<UEdGraphNode*> Nodes;
-	if (Filter.IsEmpty())
-	{
-		for (UEdGraphNode* Node : ActiveGraph->Nodes) Nodes.Add(Node);
-	}
-	else Nodes = UComboSystemGraph::GetFlowNodes(ActiveGraph);
+	const auto Nodes = UComboSystemGraph::GetFlowNodes(ActiveGraph);
 	TMap<FGuid, FString> Names;
 	for (UEdGraphNode* Node : Nodes)
 	{
 		if (Node) Names.Add(Node->NodeGuid, Node->GetNodeTitle(ENodeTitleType::ListView).ToString());
 	}
-	const TCHAR* Titles[] = {TEXT("技能槽"), TEXT("起点"), TEXT("跳转"), TEXT("流转"), TEXT("注释")};
-	struct FItem { UEdGraphNode* Node; FString Label; FString Description; };
-	TArray<FItem> Groups[UE_ARRAY_COUNT(Titles)];
+	const TCHAR* Icons[] = {TEXT("GraphEditor.Event_16x"), TEXT("GraphEditor.Event_16x"), TEXT("GraphEditor.Macro_16x"), TEXT("Icons.ArrowRight"), TEXT("Icons.Info")};
+	struct FItem { UEdGraphNode* Node; FString Label; FString Description; int32 Group; };
+	TMap<UEdGraph*, TArray<FItem>> ByPage;
 	for (UEdGraphNode* Node : Nodes)
 	{
 		if (!Node) continue;
@@ -127,7 +132,7 @@ void FComboSystemAssetEditor::RefreshOutline()
 				for (UEdGraphNode* Candidate : Node->GetGraph()->Nodes)
 				{
 					const auto* Out = Cast<UComboSystemGraphEdge>(Candidate);
-					if (Out && Out->SourceNodeGuid == Node->NodeGuid) Label += TEXT(" → ") + Out->TransitionData.TargetSlotName.ToString();
+					if (Out && Out->SourceNodeGuid == Node->NodeGuid) Detail += TEXT(" → ") + Out->TransitionData.TargetSlotName.ToString();
 				}
 			}
 			else if (Slot->IsA<UComboSystemGraphJumpNode>()) Group = 2;
@@ -142,51 +147,73 @@ void FComboSystemAssetEditor::RefreshOutline()
 		else continue;
 		if (Group != 4 && !Node->NodeComment.IsEmpty()) Detail += TEXT("  ") + Node->NodeComment;
 		if (!Filter.IsEmpty() && !Label.Contains(Filter) && !Detail.Contains(Filter)) continue;
-		if (!Filter.IsEmpty())
-		{
-			if (const auto* Page = Cast<UComboSystemGraph>(Node->GetGraph())) Label = Page->PageName + TEXT(" / ") + Label;
-		}
-		Groups[Group].Add(FItem{Node, Label, Detail});
+		ByPage.FindOrAdd(Node->GetGraph()).Add({Node, Label, Detail, Group});
 	}
-	for (int32 Group = 0; Group < UE_ARRAY_COUNT(Titles); ++Group)
+	bool bHasPage = false;
+	for (UComboSystemGraph* Page : UComboSystemGraph::GetPages(ActiveGraph))
 	{
-		auto& Items = Groups[Group];
-		if (Items.IsEmpty()) continue;
-		Items.StableSort([](const FItem& A, const FItem& B) { return A.Label < B.Label; });
-		if (!FirstMatch.IsValid()) FirstMatch = Items[0].Node;
+		auto& Items = ByPage.FindOrAdd(Page);
+		if (Items.IsEmpty() && !Filter.IsEmpty() && !Page->PageName.Contains(Filter)) continue;
+		bHasPage = true;
+		Items.StableSort([](const FItem& A, const FItem& B)
+		{
+			return A.Group == B.Group ? A.Label < B.Label : A.Group < B.Group;
+		});
+		if (!FirstMatch.IsValid() && !Items.IsEmpty()) FirstMatch = Items[0].Node;
 		auto Rows = SNew(SVerticalBox);
 		for (const FItem& Item : Items)
 		{
+			const int32 Group = Item.Group;
 			TWeakObjectPtr<UEdGraphNode> WeakNode(Item.Node);
 			Rows->AddSlot().AutoHeight()
 			[
 				SNew(SButton).ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.ContentPadding(FMargin(14, 3))
+				.ContentPadding(FMargin(3, 3))
 				.ToolTipText(FText::FromString(Item.Description.IsEmpty() ? Item.Label : Item.Label + TEXT("\n") + Item.Description))
 				.OnClicked(this, &FComboSystemAssetEditor::FocusItem, WeakNode)
 				[
-					SNew(STextBlock).Text_Lambda([WeakNode, Group, bLocal = Filter.IsEmpty(), Label = FText::FromString(Item.Label)] {
-						return bLocal && Group == 4 && WeakNode.IsValid() ? FText::FromString(WeakNode->NodeComment) : Label;
-					}).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 4, 0)
+					[SNew(SImage).Image(FAppStyle::GetBrush(Icons[Group]))]
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock).HighlightText(FText::FromString(Filter)).Text_Lambda([WeakNode, Group, bLocal = Filter.IsEmpty(), Label = FText::FromString(Item.Label)] {
+							return bLocal && Group == 4 && WeakNode.IsValid() ? FText::FromString(WeakNode->NodeComment) : Label;
+						}).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 					.ColorAndOpacity_Lambda([WeakNode, Group] {
 						auto* N = WeakNode.Get();
 						auto* G = N ? Cast<UComboSystemGraph>(N->GetGraph()) : nullptr;
+						if (G && G->ActiveSlot.IsNone() && (G->PreviewNode.Get() == N || G->PreviewEdge.Get() == N))
+							return FSlateColor(FLinearColor(0.15f, 0.95f, 0.58f));
 						if (G && ((Group == 0 && CastChecked<UComboSystemGraphNode>(N)->NodeData.NodeName == G->ActiveSlot)
 							|| G->RecentEdge.Get() == N)) return FSlateColor(FLinearColor(0.15f, 0.95f, 0.58f));
 						return FSlateColor::UseForeground();
 					})
+					]
 				]
 			];
 		}
-		Outline->AddSlot().Padding(3, 1)
+		const TWeakObjectPtr<UComboSystemGraph> WeakPage(Page);
+		Outline->AddSlot()
 		[
 			SNew(SExpandableArea)
-			.AreaTitle(FText::FromString(FString::Printf(TEXT("%s   %d"), Titles[Group], Items.Num())))
-			.InitiallyCollapsed(Filter.IsEmpty() && Group > 0)
-			.BodyContent()[ Rows ]
+			.BorderImage(FAppStyle::GetBrush("NoBrush"))
+			.HeaderPadding(FMargin(4, 1))
+			.Padding(FMargin(27, 0, 2, 0))
+			.InitiallyCollapsed(Filter.IsEmpty() && CollapsedPages.Contains(WeakPage))
+			.OnAreaExpansionChanged_Lambda([WeakPage, Editor = SharedThis(this).ToWeakPtr()](bool bOpen)
+			{
+				if (const auto Owner = Editor.Pin(); Owner && Owner->Filter.IsEmpty())
+				{
+					if (bOpen) Owner->CollapsedPages.Remove(WeakPage);
+					else Owner->CollapsedPages.Add(WeakPage);
+				}
+			})
+			.HeaderContent()[MakePageHeader(Page)]
+			.BodyContent()[Rows]
 		];
 	}
-	if (!FirstMatch.IsValid())
+	if (!bHasPage)
 	{
 		Outline->AddSlot().Padding(10)[SNew(STextBlock).Text(FText::FromString(TEXT("没有匹配的节点")))];
 	}

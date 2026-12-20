@@ -16,10 +16,6 @@ UDamageHitProcessComponent::UDamageHitProcessComponent()
 
 bool UDamageHitProcessComponent::PrepareHit_Implementation(FDamageHitContext& Context)
 {
-	if (bBlocking)
-	{
-		Context.DamageMultiplier *= FMath::Clamp(BlockMultiplier, 0.f, 1.f);
-	}
 	return true;
 }
 

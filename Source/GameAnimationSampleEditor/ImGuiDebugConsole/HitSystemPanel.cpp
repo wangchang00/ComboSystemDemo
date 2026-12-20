@@ -175,7 +175,7 @@ namespace
 				if (Hit.Direction.IsSet())
 				{
 					ImGui::Text("基础伤害 %.2f   倍率 %.2f   护甲 %.2f", Hit.Damage, Hit.Multiplier, Hit.Armor);
-					ImGui::Text("格挡：%s   实际伤害 %.2f", Hit.bBlocking ? "是" : "否", Hit.Applied);
+					ImGui::Text("实际伤害 %.2f", Hit.Applied);
 				}
 				ImGui::EndTooltip();
 			}
@@ -241,9 +241,7 @@ namespace
 				{
 					ImGui::Checkbox("无敌", &Processor->bInvulnerable);
 					ImGui::SameLine();
-					ImGui::Checkbox("格挡", &Processor->bBlocking);
-					ImGui::SameLine();
-					ImGui::Text("格挡倍率 %.2f  |  可受伤 %s", Processor->BlockMultiplier, Actor->CanBeDamaged() ? "是" : "否");
+					ImGui::Text("可受伤 %s", Actor->CanBeDamaged() ? "是" : "否");
 				}
 				if (Calculator)
 				{

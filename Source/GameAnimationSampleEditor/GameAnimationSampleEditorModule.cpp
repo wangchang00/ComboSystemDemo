@@ -10,6 +10,7 @@
 #include "EdGraphUtilities.h"
 #include "IAssetTools.h"
 #include "PropertyEditorModule.h"
+#include "SkillEditor/WcSkillEditor.h"
 #include "ImGuiDebugConsole/ImGuiDebugConsoleWindow.h"
 #include "ImGuiDebugConsole/HitDebugSubsystem.h"
 #include "Styling/AppStyle.h"
@@ -45,6 +46,7 @@ public:
 		UHitDebugSubsystem::RemoveObservers();
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
+		WcSkillEditor::CloseWindows();
 		CloseProjectImGuiDebugConsole();
 
 		if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
@@ -79,6 +81,7 @@ private:
 	void RegisterMenus()
 	{
 		FToolMenuOwnerScoped OwnerScoped(this);
+		WcSkillEditor::RegisterMenu();
 		UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.User");
 		if (!Toolbar)
 		{

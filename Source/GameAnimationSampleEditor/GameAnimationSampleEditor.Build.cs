@@ -19,12 +19,16 @@ public class GameAnimationSampleEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"ApplicationCore",
+			"AdvancedPreviewScene",
+			"ContentBrowser",
+			"ClassViewer",
 			"AssetTools",
 			"EditorFramework",
 			"GraphEditor",
 			"GameplayAbilities",
 			"GameplayTags",
 			"ImGui",
+			"InputCore",
 			"LevelEditor",
 			"PropertyEditor",
 			"Slate",
