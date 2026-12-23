@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
+#include "GameAnimationSample/Camera/FocusTypes.h"
+#include "GameAnimationSample/HitSystem/BackForceComponent.h"
 #include "GameAnimationSample/HitSystem/DamageHitTypes.h"
 #include "TableDefine.generated.h"
 
@@ -26,6 +28,12 @@ struct GAMEANIMATIONSAMPLE_API FHitEffectTableRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit", meta=(DisplayName="冲击力"))
 	EHitImpact Impact = EHitImpact::Light;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit", meta=(DisplayName="启用击退"))
+	bool bEnableBackForce = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit", meta=(DisplayName="击退配置", EditCondition="bEnableBackForce"))
+	FBackForceSettings BackForce;
 };
 
 // RowName is the monster ID.
@@ -53,4 +61,7 @@ struct GAMEANIMATIONSAMPLE_API FMonsterTableRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Monster", meta = (DisplayName = "初始生命值", ClampMin = "0"))
 	float InitialHealth = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster", meta=(DisplayName="被锁定配置"))
+	FFocusTargetConfig FocusTarget;
 };

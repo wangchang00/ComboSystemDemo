@@ -212,6 +212,34 @@ TSharedPtr<SGraphPin> SComboSystemGraphNode::CreatePinWidget(UEdGraphPin* Pin) c
 	return PinWidget;
 }
 
+bool SComboSystemGraphNode::ShouldAllowCulling() const
+{
+	// 先按旧位置裁掉边会跳过二次布局。相连节点也需要提供真实引脚尺寸，
+	// 否则 SGraphPanel 在屏外会用零尺寸引脚替代，导致曲线突然改变。
+	if (RequiresSecondPassLayout()) return false;
+	if (GraphNode)
+	{
+		for (const UEdGraphPin* Pin : GraphNode->Pins)
+			if (Pin && !Pin->LinkedTo.IsEmpty()) return false;
+	}
+	return SGraphNode::ShouldAllowCulling();
+}
+
+bool SComboSystemGraphNode::GetPinAnchor(const TSharedRef<SGraphPin>& Pin, FVector2D& Anchor) const
+{
+	// 在节点局部空间重新排布，避免混用不同帧的节点和引脚屏幕坐标。
+	const FGeometry Root = FGeometry::MakeRoot(GetDesiredSize(), FSlateLayoutTransform());
+	const TSet<TSharedRef<SWidget>> Pins{Pin};
+	TMap<TSharedRef<SWidget>, FArrangedWidget> Arranged;
+	FindChildGeometries(Root, Pins, Arranged);
+	const auto* Child = Arranged.Find(Pin);
+	if (!Child || Child->Geometry.GetLocalSize().IsNearlyZero()) return false;
+	const auto Size = Child->Geometry.GetLocalSize();
+	Anchor = FVector2D(GetPosition2f()) + FVector2D(Child->Geometry.LocalToAbsolute(
+		FVector2f(Pin->GetDirection() == EGPD_Output ? Size.X : 0.f, Size.Y * 0.5f)));
+	return true;
+}
+
 bool SComboSystemGraphNode::GetTransitionSpline(FVector2D& Start, FVector2D& End, FVector2D& Tangent) const
 {
 	const UComboSystemGraphEdge* Edge = Cast<UComboSystemGraphEdge>(GraphNode);
@@ -223,12 +251,13 @@ bool SComboSystemGraphNode::GetTransitionSpline(FVector2D& Start, FVector2D& End
 
 	const TSharedPtr<SGraphNode> Source = Panel->GetNodeWidgetFromGuid(Edge->SourceNodeGuid);
 	const TSharedPtr<SGraphNode> Target = Panel->GetNodeWidgetFromGuid(Edge->TargetNodeGuid);
-	if (!Source.IsValid() || !Target.IsValid())
+	if (!Source || !Target || Source->GetType() != GetType() || Target->GetType() != GetType())
 	{
 		return false;
 	}
 	UEdGraphPin* SourcePin = Source->GetNodeObj()->FindPin(Edge->SourcePinName, EGPD_Output);
 	UEdGraphPin* TargetPin = Target->GetNodeObj()->FindPin(Edge->TargetPinName, EGPD_Input);
+	if (!SourcePin || !TargetPin) return false;
 	const TSharedPtr<SGraphPin> SourceWidget = Source->FindWidgetForPin(SourcePin);
 	const TSharedPtr<SGraphPin> TargetWidget = Target->FindWidgetForPin(TargetPin);
 	if (!SourceWidget.IsValid() || !TargetWidget.IsValid())
@@ -236,18 +265,17 @@ bool SComboSystemGraphNode::GetTransitionSpline(FVector2D& Start, FVector2D& End
 		return false;
 	}
 
-	const FGeometry& SourceGeometry = SourceWidget->GetCachedGeometry();
-	const FGeometry& TargetGeometry = TargetWidget->GetCachedGeometry();
-	if (SourceGeometry.GetLocalSize().IsNearlyZero() || TargetGeometry.GetLocalSize().IsNearlyZero())
+	if (!StaticCastSharedPtr<SComboSystemGraphNode>(Source)->GetPinAnchor(SourceWidget.ToSharedRef(), Start) ||
+		!StaticCastSharedPtr<SComboSystemGraphNode>(Target)->GetPinAnchor(TargetWidget.ToSharedRef(), End))
 	{
 		return false;
 	}
+	// 与 FConnectionDrawingPolicy 一致，4 像素修正和切线限幅在绘制空间计算。
+	const float Scale = FMath::Max(KINDA_SMALL_NUMBER, Panel->GetZoomAmount() * Panel->GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale());
 	const FVector2D ArrowRadius = FAppStyle::GetBrush("Graph.Arrow")->ImageSize * 0.5f;
-	Start = Source->GetPosition() + Source->GetCachedGeometry().AbsoluteToLocal(SourceGeometry.LocalToAbsolute(
-		FVector2D(SourceGeometry.GetLocalSize().X - 4.0f, SourceGeometry.GetLocalSize().Y * 0.5f)));
-	End = Target->GetPosition() + Target->GetCachedGeometry().AbsoluteToLocal(TargetGeometry.LocalToAbsolute(
-		FVector2D(4.0f - ArrowRadius.X, TargetGeometry.GetLocalSize().Y * 0.5f)));
-	Tangent = GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(Start, End);
+	Start.X -= 4.f / Scale;
+	End.X += 4.f / Scale - ArrowRadius.X;
+	Tangent = FVector2D(GetDefault<UGraphEditorSettings>()->ComputeSplineTangent(Start * Scale, End * Scale)) / Scale;
 	return true;
 }
 

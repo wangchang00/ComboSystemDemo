@@ -17,6 +17,7 @@ public:
 	void Construct(const FArguments& InArgs, UEdGraphNode* InNode);
 	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 	virtual bool RequiresSecondPassLayout() const override;
+	virtual bool ShouldAllowCulling() const override;
 	virtual void PerformSecondPassLayout(const TMap<UObject*, TSharedRef<SNode>>& InNodeToWidgetLookup) const override;
 
 protected:
@@ -24,6 +25,7 @@ protected:
 	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 
 private:
+	bool GetPinAnchor(const TSharedRef<SGraphPin>& Pin, FVector2D& Anchor) const;
 	bool GetTransitionSpline(FVector2D& Start, FVector2D& End, FVector2D& Tangent) const;
 	bool IsLive() const;
 	FText GetLabel() const;

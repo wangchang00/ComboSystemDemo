@@ -8,6 +8,7 @@
 #include "Net/UnrealNetwork.h"
 
 #include "GameAnimationSample/HitSystem/DamageShapeComponent.h"
+#include "GameAnimationSample/HitSystem/BackForceComponent.h"
 #include "GameAnimationSample/HitSystem/DamageHitProcessComponent.h"
 #include "GameAnimationSample/HitSystem/DamageCalculateComponent.h"
 
@@ -17,6 +18,7 @@ AWcCharacter::AWcCharacter()
 		TEXT("/Game/Blueprints/RetargetedCharacters/ABP_GenericRetarget.ABP_GenericRetarget_C")));
 	PrimaryActorTick.bCanEverTick = true;
 	DamageShapeComponent = CreateDefaultSubobject<UDamageShapeComponent>("DamageShapeComponent");
+	BackForceComponent = CreateDefaultSubobject<UBackForceComponent>("BackForceComponent");
 	DamageHitProcessComponent = CreateDefaultSubobject<UDamageHitProcessComponent>("DamageHitProcessComponent");
 	DamageCaculateComponent = CreateDefaultSubobject<UDamageCalculateComponent>("DamageCaculateComponent");
 	ASCComponent = CreateDefaultSubobject<UWcAscComponent>("ASCComponent");

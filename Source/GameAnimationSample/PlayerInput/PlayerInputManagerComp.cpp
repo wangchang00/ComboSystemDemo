@@ -60,15 +60,26 @@ void UPlayerInputManagerComp::InitPlayerInputSetUp(UEnhancedInputComponent* play
 				}
 			}
 		}
-		for (auto MapData : InputSettingsConfig->InputDataMappings)
+		for (const auto& MapData : InputSettingsConfig->InputDataMappings)
 		{
-			UInputAction* action  = MapData.InputAction;
-			FGameplayTag inputTag = MapData.InputTagData;
-			playerEnhanceInputComp->BindAction(action,ETriggerEvent::Triggered,this,&UPlayerInputManagerComp::ProcessAllPlayerInput,inputTag,ETriggerEvent::Triggered);
-			playerEnhanceInputComp->BindAction(action,ETriggerEvent::Started,this,&UPlayerInputManagerComp::ProcessAllPlayerInput,inputTag,ETriggerEvent::Started);
-			playerEnhanceInputComp->BindAction(action,ETriggerEvent::Ongoing,this,&UPlayerInputManagerComp::ProcessAllPlayerInput,inputTag,ETriggerEvent::Ongoing);
-			playerEnhanceInputComp->BindAction(action,ETriggerEvent::Canceled,this,&UPlayerInputManagerComp::ProcessAllPlayerInput,inputTag,ETriggerEvent::Canceled);
-			playerEnhanceInputComp->BindAction(action,ETriggerEvent::Completed,this,&UPlayerInputManagerComp::ProcessAllPlayerInput,inputTag,ETriggerEvent::Completed);
+			if (!MapData.InputAction) continue;
+			// 仅将独立的手柄动作标为手柄输入，避免共用键鼠映射的动作被误判。
+			bool bGamepadOnly = false;
+			if (InputSettingsConfig->IMC)
+			{
+				for (const auto& Mapping : InputSettingsConfig->IMC->GetMappings())
+				{
+					if (Mapping.Action != MapData.InputAction) continue;
+					bGamepadOnly = Mapping.Key.IsGamepadKey();
+					if (!bGamepadOnly) break;
+				}
+			}
+			for (const auto Event : {ETriggerEvent::Triggered, ETriggerEvent::Started, ETriggerEvent::Ongoing,
+				ETriggerEvent::Canceled, ETriggerEvent::Completed})
+			{
+				playerEnhanceInputComp->BindAction(MapData.InputAction, Event, this,
+					&UPlayerInputManagerComp::ProcessAllPlayerInput, MapData.InputTagData, Event, bGamepadOnly);
+			}
 		}
 	}
 }
@@ -131,8 +142,9 @@ int32 UPlayerInputManagerComp::GetInputDisableCount(FGameplayTag InputTag, ETrig
 	return TotalCount;
 }
 
-void UPlayerInputManagerComp::ProcessAllPlayerInput(const FInputActionValue& Value, FGameplayTag InputTag, ETriggerEvent Event)
+void UPlayerInputManagerComp::ProcessAllPlayerInput(const FInputActionValue& Value, FGameplayTag InputTag, ETriggerEvent Event, bool bFromGamepad)
 {
+	TGuardValue<bool> DeviceGuard(bDispatchingGamepad, bFromGamepad);
 	InjectInput(InputTag, Event, Value);
 }
 

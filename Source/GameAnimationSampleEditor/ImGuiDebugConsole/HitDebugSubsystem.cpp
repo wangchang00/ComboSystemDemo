@@ -120,7 +120,7 @@ void UHitDebugSubsystem::InstallObservers()
 		}
 		else if (!IsValid(Montage))
 		{
-			Last = TEXT("未配置该方向的 Montage");
+			Last = TEXT("未配置该方向的动画蒙太奇");
 		}
 		else if (!Character || !Character->GetMesh() || !Character->GetMesh()->GetAnimInstance())
 		{

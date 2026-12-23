@@ -53,7 +53,7 @@ namespace
 		UWorld* World = GetDebugConsoleWorld();
 		if (!World)
 		{
-			ImGui::TextUnformatted("当前没有可用的编辑器或 PIE 世界。");
+			ImGui::TextUnformatted("当前没有可用的编辑器或游戏世界。");
 			return;
 		}
 
@@ -72,7 +72,7 @@ namespace
 
 		if (Components.IsEmpty())
 		{
-			ImGui::TextUnformatted("当前世界没有 PlayerInputManagerComp。");
+			ImGui::TextUnformatted("当前世界没有玩家输入管理组件。");
 			return;
 		}
 
@@ -207,7 +207,7 @@ namespace
 		UWorld* World = GetDebugConsoleWorld();
 		if (!World)
 		{
-			ImGui::TextUnformatted("当前没有可用的编辑器或 PIE 世界。");
+			ImGui::TextUnformatted("当前没有可用的编辑器或游戏世界。");
 			return;
 		}
 		ImGui::Text("世界：%s", TCHAR_TO_UTF8(*World->GetName()));
@@ -236,6 +236,22 @@ namespace
 					{
 						ImGui::TextUnformatted("尚未收到连招配置中的触发输入");
 					}
+					const auto& History = Component->GetDebugHistory();
+					if (!History.IsEmpty() && ImGui::TreeNode("最近流转记录"))
+					{
+						for (int32 I = History.Num() - 1; I >= 0; --I)
+						{
+							const auto& Entry = History[I];
+							const auto& Detail = Entry.Detail;
+							const char* Trigger = Entry.Trigger == EComboDebugTrigger::Input ? "输入"
+								: Entry.Trigger == EComboDebugTrigger::Auto ? "自动"
+								: Entry.Trigger == EComboDebugTrigger::Direct ? "直接" : "结束";
+							ImGui::TextWrapped("%.2f 秒  %s%s  %s -> %s  %s", Entry.Time, Trigger,
+								Entry.bRootFallback ? "（根节点回退）" : "", TCHAR_TO_UTF8(*Detail.From.ToString()),
+								TCHAR_TO_UTF8(*Detail.Target.ToString()), Detail.Result ? TCHAR_TO_UTF8(Detail.Result) : "无");
+						}
+						ImGui::TreePop();
+					}
 					const auto Current = Component->GetCurrentActiveComboNodePtr();
 					const auto* Root = Component->GetDebugRootNode();
 					if (Current)
@@ -260,7 +276,7 @@ namespace
 					}
 					else
 					{
-						ImGui::TextUnformatted(Component->HasBegunPlay() ? "没有当前节点，请检查连招资产和 root 节点。" : "等待开始运行（PIE）");
+						ImGui::TextUnformatted(Component->HasBegunPlay() ? "没有当前节点，请检查连招资产和根节点。" : "等待编辑器开始运行");
 					}
 				}
 				ImGui::PopID();
@@ -268,7 +284,7 @@ namespace
 		}
 		if (!Count)
 		{
-			ImGui::TextUnformatted("当前世界没有 ComboSystemComponent。");
+			ImGui::TextUnformatted("当前世界没有连招组件。");
 		}
 	}
 
@@ -298,14 +314,19 @@ namespace
 					DrawInputSystemPanel();
 					ImGui::EndTabItem();
 				}
-				if (ImGui::BeginTabItem("ComboSkill"))
+				if (ImGui::BeginTabItem("连招技能"))
 				{
 					DrawComboSkillPanel();
 					ImGui::EndTabItem();
 				}
-				if (ImGui::BeginTabItem("HitSystem"))
+				if (ImGui::BeginTabItem("命中系统"))
 				{
 					DrawHitSystemPanel(GetDebugConsoleWorld());
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("目标锁定"))
+				{
+					DrawFocusPanel(GetDebugConsoleWorld());
 					ImGui::EndTabItem();
 				}
 				ImGui::EndTabBar();

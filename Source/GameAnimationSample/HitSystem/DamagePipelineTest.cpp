@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AnimNotifyState_ShapeTrace.h"
+#include "BackForceComponent.h"
 #include "Animation/AnimNotifyQueue.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DamageCalculateComponent.h"
@@ -164,6 +165,26 @@ bool FDamagePipelineTest::RunTest(const FString& Parameters)
 	Notify->NotifyBegin(Mesh, nullptr, 1.f, First);
 	Notify->NotifyEnd(Mesh, nullptr, First);
 	TestEqual(TEXT("Health floor"), Health(), 0.f);
+
+	auto* Victim = World->SpawnActor<AWcCharacter>(FVector(600, 800, 100), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Knockback victim"), Victim))
+	{
+		return false;
+	}
+	Victim->ASCComponent->InitAbilityActorInfo(Victim, Victim);
+	Victim->ASCComponent->AddAttributeSetSubobject(Victim->AttributeSet);
+	const FVector Start = Victim->GetActorLocation();
+	DirectHit.Attacker = Source;
+	DirectHit.Hit = FHitResult(Victim, Victim->GetMesh(), Start, FVector::UpVector);
+	Victim->DamageHitProcessComponent->ProcessHit(DirectHit);
+	auto* Force = Victim->BackForceComponent.Get();
+	if (Force->IsComponentTickEnabled())
+	{
+		Force->TickComponent(Effect.BackForce.Duration + 0.1f, LEVELTICK_All, &Force->PrimaryComponentTick);
+	}
+	const FVector Away = (Start - Source->GetActorLocation()).GetSafeNormal2D();
+	const double Distance = Effect.bEnableBackForce ? Effect.BackForce.Distance : 0.f;
+	TestTrue(TEXT("Table knockback away from attacker on XY"), Victim->GetActorLocation().Equals(Start + Away * Distance, 0.01));
 	return true;
 }
 #endif

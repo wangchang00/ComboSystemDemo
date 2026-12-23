@@ -8,10 +8,12 @@
 
 #if WITH_RUNTIME_IMGUI
 #include "imgui.h"
+#include "GameAnimationSample/Camera/FocusComponent.h"
+#include "GameAnimationSample/HitSystem/BackForceComponent.h"
 
 static TAutoConsoleVariable<int32> CVarRuntimeImGui(
     TEXT("Debug.ImGui"), 0,
-    TEXT("Show the runtime debugger: 0 = hidden, 1 = visible."), ECVF_Default);
+    TEXT("显示运行时调试台，0 隐藏，1 显示。"), ECVF_Default);
 #endif
 
 bool URuntimeImGuiSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -56,15 +58,15 @@ void URuntimeImGuiSubsystem::Tick(float DeltaTime)
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(420.0f, 280.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(460.0f, 340.0f), ImGuiCond_FirstUseEver);
     bool bOpen = true;
-    if (ImGui::Begin("Runtime Debugger", &bOpen))
+    if (ImGui::Begin("运行时调试台###Runtime Debugger", &bOpen))
     {
-        ImGui::TextUnformatted("Game Animation Sample");
-        ImGui::Text("World: %s", TCHAR_TO_UTF8(*World->GetName()));
-        ImGui::Text("Frame: %.2f ms | FPS: %.1f", DeltaTime * 1000.0f,
+        ImGui::TextUnformatted("游戏运行状态");
+        ImGui::Text("世界：%s", TCHAR_TO_UTF8(*World->GetName()));
+        ImGui::Text("帧耗时：%.2f 毫秒  |  帧率：%.1f", DeltaTime * 1000.0f,
             DeltaTime > SMALL_NUMBER ? 1.0f / DeltaTime : 0.0f);
-        ImGui::Text("World time: %.2f s", World->GetTimeSeconds());
+        ImGui::Text("运行时间：%.2f 秒", World->GetTimeSeconds());
         ImGui::Separator();
 
         const APlayerController* Player = World->GetFirstPlayerController();
@@ -72,18 +74,26 @@ void URuntimeImGuiSubsystem::Tick(float DeltaTime)
         if (Pawn)
         {
             const FVector Location = Pawn->GetActorLocation();
-            ImGui::Text("Pawn: %s", TCHAR_TO_UTF8(*Pawn->GetName()));
-            ImGui::Text("Position: %.1f, %.1f, %.1f", Location.X, Location.Y, Location.Z);
-            ImGui::Text("Speed: %.1f cm/s", Pawn->GetVelocity().Size());
+            ImGui::Text("本地角色：%s", TCHAR_TO_UTF8(*Pawn->GetName()));
+            ImGui::Text("位置：%.1f, %.1f, %.1f", Location.X, Location.Y, Location.Z);
+            ImGui::Text("速度：%.1f 厘米/秒", Pawn->GetVelocity().Size());
+            if (const auto* Focus = Pawn->FindComponentByClass<UFocusComponent>())
+            {
+                const AActor* Target = Focus->GetFocusTarget();
+                ImGui::Text("锁定目标：%s", Target ? TCHAR_TO_UTF8(*Target->GetName()) : "未锁定");
+            }
+            if (const auto* Force = Pawn->FindComponentByClass<UBackForceComponent>())
+            {
+                ImGui::Text("击退任务：%d", Force->GetActiveTaskCount());
+            }
         }
         else
         {
-            ImGui::TextUnformatted("No local player pawn");
+            ImGui::TextUnformatted("暂无本地角色");
         }
         ImGui::Separator();
-        ImGui::Checkbox("Show ImGui demo", &bShowDemo);
-        ImGui::TextWrapped("Console: Debug.ImGui 0/1. In PIE, press Shift+F1 to release the mouse.");
-        // Add project-specific runtime debug panels here.
+        ImGui::Checkbox("显示 ImGui 示例窗口", &bShowDemo);
+        ImGui::TextWrapped("控制台输入 Debug.ImGui 0 或 1 可隐藏或显示窗口。编辑器运行时按 Shift+F1 释放鼠标。");
     }
     ImGui::End();
 

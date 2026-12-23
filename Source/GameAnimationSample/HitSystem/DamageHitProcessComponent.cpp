@@ -1,4 +1,5 @@
 #include "DamageHitProcessComponent.h"
+#include "BackForceComponent.h"
 #include "DamageCalculateComponent.h"
 #include "Animation/AnimMontage.h"
 #include "PlayMontageCallbackProxy.h"
@@ -56,22 +57,14 @@ UDamageHitProcessComponent::FResolution UDamageHitProcessComponent::ResolveHit(A
 		return { EHitOutcome::InvalidTarget };
 	}
 
-	if (!Context.HitEffectId.IsNone())
+	FHitEffectTableRow Effect;
+	if (!ResolveHitEffect(Context, Effect))
 	{
-		UGameInstance* Instance = Target->GetGameInstance();
-		auto* Tables = Instance ? Instance->GetSubsystem<UDataTableManager>() : nullptr;
-		FHitEffectTableRow Effect;
-		if (!Tables || !Tables->GetHitEffectRow(Context.HitEffectId, Effect))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("%s: missing hit effect '%s'"), *GetPathName(), *Context.HitEffectId.ToString());
-			return { EHitOutcome::MissingEffect };
-		}
-		Context.BaseDamage = Effect.Damage;
-		Context.Impact = Effect.Impact;
+		return { EHitOutcome::MissingEffect };
 	}
 
 	AWcCharacter* WcTarget = Cast<AWcCharacter>(Target);
-	UDamageCalculateComponent* Calculator = WcTarget->DamageCaculateComponent;
+	UDamageCalculateComponent* Calculator = WcTarget ? WcTarget->DamageCaculateComponent.Get() : nullptr;
 	if (!IsValid(Calculator))
 	{
 		return { EHitOutcome::MissingCalculator };
@@ -81,16 +74,55 @@ UDamageHitProcessComponent::FResolution UDamageHitProcessComponent::ResolveHit(A
 		return { EHitOutcome::Rejected };
 	}
 
+	// Capture both directions before callbacks can move either actor.
 	const EHitReactionDirection Direction = GetHitDirection(Context);
+	const FVector PushDirection = IsValid(Context.Attacker)
+		? Target->GetActorLocation() - Context.Attacker->GetActorLocation()
+		: FVector::ZeroVector;
+
 	OnHitReaction.Broadcast(Context);
 	const float Applied = IsValid(Target) && IsValid(Calculator) ? Calculator->ResolveDamage(Context) : 0.f;
-	const AWcCharacter* Character = Cast<AWcCharacter>(Target);
-	if (Applied > 0.f && IsValid(this) && IsValid(Character) &&
-		Character->AttributeSet && Character->AttributeSet->GetHealth() > 0.f)
+
+	if (Applied > 0.f && IsValid(this) && IsValid(WcTarget) &&
+		WcTarget->AttributeSet && WcTarget->AttributeSet->GetHealth() > 0.f)
 	{
+		ApplyBackForce(Effect, PushDirection);
 		MulticastPlayHitReaction(Direction, Context.Impact);
 	}
 	return { EHitOutcome::Resolved, Applied, Direction };
+}
+
+bool UDamageHitProcessComponent::ResolveHitEffect(FDamageHitContext& Context, FHitEffectTableRow& Effect) const
+{
+	if (Context.HitEffectId.IsNone())
+	{
+		return true;
+	}
+
+	UGameInstance* Instance = GetOwner()->GetGameInstance();
+	auto* Tables = Instance ? Instance->GetSubsystem<UDataTableManager>() : nullptr;
+	if (!Tables || !Tables->GetHitEffectRow(Context.HitEffectId, Effect))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("%s: missing hit effect '%s'"), *GetPathName(), *Context.HitEffectId.ToString());
+		return false;
+	}
+	Context.BaseDamage = Effect.Damage;
+	Context.Impact = Effect.Impact;
+	return true;
+}
+
+void UDamageHitProcessComponent::ApplyBackForce(const FHitEffectTableRow& Effect, const FVector& Direction)
+{
+	AWcCharacter* Character = Cast<AWcCharacter>(GetOwner());
+	if (!Effect.bEnableBackForce || !IsValid(Character) || !IsValid(Character->BackForceComponent))
+	{
+		return;
+	}
+	const FVector HorizontalDirection = Direction.GetSafeNormal2D();
+	if (!HorizontalDirection.IsZero())
+	{
+		Character->BackForceComponent->StartBackForce(FBackForceConfig(Effect.BackForce, HorizontalDirection));
+	}
 }
 
 EHitReactionDirection UDamageHitProcessComponent::GetHitDirection(const FDamageHitContext& Context) const
@@ -127,7 +159,12 @@ void UDamageHitProcessComponent::MulticastPlayHitReaction_Implementation(EHitRea
 		return;
 	}
 
-	const UCharacterAnimationConfig* Config = Character->GetAnimationConfig();
+	PlayHitReaction(*Character, Direction, Impact);
+}
+
+void UDamageHitProcessComponent::PlayHitReaction(const AWcCharacter& Character, EHitReactionDirection Direction, EHitImpact Impact)
+{
+	const UCharacterAnimationConfig* Config = Character.GetAnimationConfig();
 	const auto* Hits = Config ? Config->HitReactionsByImpact.Find(Impact) : nullptr;
 	UAnimMontage* Montage = nullptr;
 	if (Hits)
@@ -141,7 +178,7 @@ void UDamageHitProcessComponent::MulticastPlayHitReaction_Implementation(EHitRea
 		}
 	}
 
-	USkeletalMeshComponent* Mesh = Character->GetMesh();
+	USkeletalMeshComponent* Mesh = Character.GetMesh();
 #if WITH_EDITOR
 	FHitObservation::Reaction.ExecuteIfBound(*this, Hits, Montage, Config != nullptr);
 #endif

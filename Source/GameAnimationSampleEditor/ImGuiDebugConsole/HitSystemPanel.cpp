@@ -6,8 +6,10 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "GameAnimationSample/Character/WcCharacter.h"
+#include "GameAnimationSample/Character/WcPlayerCharacter.h"
 #include "HitDebugSubsystem.h"
+#include "GameAnimationSample/Camera/FocusComponent.h"
+#include "GameAnimationSample/HitSystem/BackForceComponent.h"
 #include "GameAnimationSample/HitSystem/DamageCalculateComponent.h"
 #include "GameAnimationSample/HitSystem/DamageShapeComponent.h"
 #if WITH_DEV_AUTOMATION_TESTS
@@ -40,7 +42,7 @@ namespace
 		return FString::Printf(TEXT("%s / %s"), *World->GetName(), Role);
 	}
 
-	UWorld* PickHitWorld(UWorld* DefaultWorld)
+	UWorld* PickDebugWorld(UWorld* DefaultWorld)
 	{
 		static TWeakObjectPtr<UWorld> Selected;
 		TArray<UWorld*> Worlds;
@@ -96,10 +98,10 @@ namespace
 		ImGui::SameLine();
 		ImGui::TextDisabled("%d / %d", History.Num(), UHitDebugSubsystem::Capacity);
 		ImGui::SetNextItemWidth(-1.f);
-		ImGui::InputTextWithHint("##HitFilter", "筛选攻击者、目标、效果 ID 或结果", Search, sizeof(Search));
+		ImGui::InputTextWithHint("##HitFilter", "筛选攻击者、目标、效果名称或结果", Search, sizeof(Search));
 		if (History.IsEmpty())
 		{
-			ImGui::TextDisabled("%s", Debug.bPaused ? "记录已暂停。" : "等待命中。记录由服务端的 ProcessHit 产生。");
+			ImGui::TextDisabled("%s", Debug.bPaused ? "记录已暂停。" : "等待命中，受击结算后将显示记录。");
 			return;
 		}
 
@@ -118,7 +120,7 @@ namespace
 		};
 		Column("时间", 4.5f);
 		Column("攻击者 / 目标", 15.f);
-		Column("效果 ID", 7.f);
+		Column("效果名称", 7.f);
 		Column("冲击 / 方向", 6.f);
 		Column("实伤", 4.f);
 		Column("结果", 7.f);
@@ -166,7 +168,7 @@ namespace
 			{
 				ImGui::TextDisabled("-");
 			}
-			ImGui::TableSetColumnIndex(7); ImGui::TextUnformatted(TCHAR_TO_UTF8(*Hit.Bone.ToString()));
+			ImGui::TableSetColumnIndex(7); ImGui::TextUnformatted(Hit.Bone.IsNone() ? "无" : TCHAR_TO_UTF8(*Hit.Bone.ToString()));
 			if (bHovered)
 			{
 				ImGui::BeginTooltip();
@@ -203,6 +205,40 @@ namespace
 		}
 	}
 
+	void DrawBackForce(const UBackForceComponent& Force)
+	{
+		const auto& Last = Force.GetDebugLastForce();
+		ImGui::Text("击退任务：%d", Force.GetActiveTaskCount());
+		if (!Last)
+		{
+			return;
+		}
+
+		auto Mode = [](EBackForceTransition Transition, float Damping)
+		{
+			FString Name = StaticEnum<EBackForceTransition>()->GetDisplayNameTextByValue(static_cast<int64>(Transition)).ToString();
+			if (Transition == EBackForceTransition::Spring)
+			{
+				Name += FString::Printf(TEXT("（阻尼比 %.2f）"), Damping);
+			}
+			return Name;
+		};
+		ImGui::SameLine();
+		ImGui::TextWrapped("最近启动：%.1f 厘米，%.2f 秒，%s，方向 (%.2f, %.2f, %.2f)",
+			Last->Distance, Last->Duration, TCHAR_TO_UTF8(*Mode(Last->Transition, Last->SpringDampingRatio)),
+			Last->Direction.X, Last->Direction.Y, Last->Direction.Z);
+		for (const auto& Task : Force.GetDebugTasks())
+		{
+			const FVector Dir = Task.Displacement.GetSafeNormal();
+			ImGui::BulletText("%s  %.1f 厘米  方向 (%.2f, %.2f, %.2f)",
+				TCHAR_TO_UTF8(*Mode(Task.Transition, Task.SpringDampingRatio)), Task.Displacement.Size(), Dir.X, Dir.Y, Dir.Z);
+			const FString Time = FString::Printf(TEXT("%.2f / %.2f 秒   位移进度 %.1f%%"),
+				Task.Elapsed, Task.Duration, Task.Progress * 100.f);
+			// 弹簧的位移进度可能超过 100%，进度条只表示时间。
+			ImGui::ProgressBar(Task.Elapsed / Task.Duration, ImVec2(-1.f, 0.f), TCHAR_TO_UTF8(*Time));
+		}
+	}
+
 	void DrawCombatants(UWorld* World)
 	{
 		const auto* Debug = World->GetSubsystem<UHitDebugSubsystem>();
@@ -227,7 +263,7 @@ namespace
 			}
 			if (Character && Character->AttributeSet)
 			{
-				Label += FString::Printf(TEXT("   HP %.1f"), Character->AttributeSet->GetHealth());
+				Label += FString::Printf(TEXT("   生命值 %.1f"), Character->AttributeSet->GetHealth());
 			}
 			Label += TEXT("###Combatant");
 			if (ImGui::CollapsingHeader(TCHAR_TO_UTF8(*Label), ImGuiTreeNodeFlags_DefaultOpen))
@@ -248,6 +284,10 @@ namespace
 					ImGui::Text("护甲 %.2f", Calculator->Armor);
 				}
 				ImGui::EndDisabled();
+				if (Character && IsValid(Character->BackForceComponent))
+				{
+					DrawBackForce(*Character->BackForceComponent);
+				}
 				if (const FString* Last = Debug && Processor ? Debug->LastReaction(Processor) : nullptr)
 				{
 					ImGui::TextWrapped("最近受击动画：%s", TCHAR_TO_UTF8(**Last));
@@ -258,7 +298,7 @@ namespace
 					auto* Active = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
 					if (Active)
 					{
-						ImGui::TextWrapped("当前 Montage：%s", TCHAR_TO_UTF8(*Active->GetName()));
+						ImGui::TextWrapped("当前动画蒙太奇：%s", TCHAR_TO_UTF8(*Active->GetName()));
 					}
 				}
 			}
@@ -269,14 +309,83 @@ namespace
 			ImGui::TextDisabled("当前世界没有命中系统组件。");
 		}
 	}
+	void DrawFocusActors(UWorld* World)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AWcPlayerCharacter> It(World); It; ++It)
+		{
+			AWcPlayerCharacter* Owner = *It;
+			UFocusComponent* Focus = Owner->FocusComponent.Get();
+			if (!IsValid(Focus))
+			{
+				continue;
+			}
+			++Count;
+			ImGui::PushID(Focus);
+			AActor* Target = Focus->GetFocusTarget();
+			const FString Label = FString::Printf(TEXT("%s   |   %s###FocusOwner"), *Owner->GetName(),
+				Target ? *Target->GetName() : TEXT("未锁定"));
+			const bool bOpen = ImGui::CollapsingHeader(TCHAR_TO_UTF8(*Label),
+				Owner->IsPlayerControlled() || Target ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+			if (bOpen)
+			{
+				const auto& Config = Focus->FocusConfig;
+				ImGui::TextWrapped("搜索半径 %.0f 厘米   最远距离 %.0f 厘米   搜索半角 %.0f 度",
+					Config.SearchRadius, Config.MaxFocusDistance, Config.SearchHalfAngle);
+				ImGui::TextWrapped("距离权重 %.2f   视角权重 %.2f   遮挡容忍 %.2f 秒   切换冷却 %.2f 秒",
+					Config.DistanceWeight, Config.AngleWeight, Config.LostSightDuration, Config.SwitchCooldown);
+				ImGui::Text("自动换目标：%s   检查间隔：%.2f 秒",
+					Config.bAutoSwitchTarget ? "是" : "否", Config.CheckInterval);
+				if (Target)
+				{
+					const FVector Point = Focus->GetFocusLocation();
+					ImGui::Text("相距 %.1f 厘米   锁定点 (%.1f, %.1f, %.1f)", Owner->GetDistanceTo(Target), Point.X, Point.Y, Point.Z);
+				}
+				// 在绘制完状态后执行操作，事件回调可能更换或销毁角色。
+				const bool bToggle = ImGui::Button(Target ? "解除锁定" : "自动锁定");
+				ImGui::SameLine();
+				ImGui::BeginDisabled(!Target);
+				const bool bLeft = ImGui::Button("向左切换");
+				ImGui::SameLine();
+				const bool bRight = ImGui::Button("向右切换");
+				ImGui::EndDisabled();
+				if (bToggle)
+				{
+					Focus->ToggleFocus();
+				}
+				else if (bLeft || bRight)
+				{
+					Focus->SwitchFocusTarget(bLeft ? EFocusSwitchDirection::Left : EFocusSwitchDirection::Right);
+				}
+			}
+			ImGui::PopID();
+		}
+		if (!Count)
+		{
+			ImGui::TextDisabled("当前世界没有带锁定组件的主角。");
+		}
+	}
+}
+
+void DrawFocusPanel(UWorld* DefaultWorld)
+{
+	if (UWorld* World = PickDebugWorld(DefaultWorld))
+	{
+		ImGui::TextWrapped("展开主角可测试锁定和切换。操作直接作用于当前游戏世界，不控制镜头或角色朝向。");
+		DrawFocusActors(World);
+	}
+	else
+	{
+		ImGui::TextDisabled("请在编辑器中开始游戏或模拟运行后查看锁定状态。");
+	}
 }
 
 void DrawHitSystemPanel(UWorld* DefaultWorld)
 {
-	UWorld* World = PickHitWorld(DefaultWorld);
+	UWorld* World = PickDebugWorld(DefaultWorld);
 	if (!World)
 	{
-		ImGui::TextWrapped("请启动 PIE 或模拟运行。此处可查看检测窗口、伤害记录和角色受击状态。");
+		ImGui::TextWrapped("请在编辑器中开始游戏或模拟运行。此处可查看检测窗口、伤害记录和角色受击状态。");
 		return;
 	}
 	if (World->IsNetMode(NM_Client))
@@ -308,10 +417,18 @@ bool FHitConsolePanelTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	if (!TestNotNull(TEXT("Character"), World->SpawnActor<AWcCharacter>()))
+	auto* Character = World->SpawnActor<AWcPlayerCharacter>();
+	if (!TestNotNull(TEXT("Character"), Character))
 	{
 		return false;
 	}
+	FBackForceConfig Config;
+	Config.Transition = EBackForceTransition::Spring;
+	Character->BackForceComponent->StartBackForce(Config);
+	Character->BackForceComponent->StartBackForce(Config);
+	TestEqual(TEXT("Stacked tasks"), Character->BackForceComponent->GetActiveTaskCount(), 2);
+	auto* Target = World->SpawnActor<AWcCharacter>(FVector(400, 0, 0), FRotator::ZeroRotator);
+	TestTrue(TEXT("Console focus"), Character->FocusComponent->SetFocusTarget(Target));
 	for (int32 I = 0; I <= UHitDebugSubsystem::Capacity; ++I)
 	{
 		FHitDebugRecord Hit;
@@ -353,7 +470,8 @@ bool FHitConsolePanelTest::RunTest(const FString& Parameters)
 	IO.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
 	ImGui::NewFrame();
 	ImGui::SetNextWindowSize(ImVec2(900.f, 640.f));
-	ImGui::Begin("HitSystem");
+	ImGui::Begin("命中系统");
+	DrawFocusActors(World);
 	DrawHistory(*Debug);
 	DrawCombatants(World);
 	ImGui::End();

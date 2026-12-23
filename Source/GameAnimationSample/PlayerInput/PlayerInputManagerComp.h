@@ -42,6 +42,7 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void InitPlayerInputSetUp(UEnhancedInputComponent* PlayerEnhanceInputComp);
 	FDelegateHandle AddProcessInputDelegate(const FProcessInputDelegate::FDelegate& Delegate);
+	void RemoveProcessInputDelegate(FDelegateHandle Handle) { ProcessInputDelegate.Remove(Handle); }
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	void AddProcessInputDelegateBP(const FProcessInputDelegateBPEvent& Delegate);
 
@@ -77,12 +78,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Input", meta = (AutoCreateRefTerm = "Value"))
 	bool InjectInput(FGameplayTag InputTag, ETriggerEvent Event, const FInputActionValue& Value,bool NeedStorePreInput = true);
 
+	/** 仅在输入回调期间有效，用于区分共用同一标签的鼠标和手柄动作。 */
+	bool IsGamepadInput() const { return bDispatchingGamepad; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UPlayerInputConfig* InputSettingsConfig;
 protected:
 	virtual void BeginPlay() override;
-	void ProcessAllPlayerInput(const FInputActionValue& Value, FGameplayTag InputTag, ETriggerEvent Event);
+	void ProcessAllPlayerInput(const FInputActionValue& Value, FGameplayTag InputTag, ETriggerEvent Event, bool bFromGamepad);
 private:
+	bool bDispatchingGamepad = false;
 	FProcessInputDelegate ProcessInputDelegate;
 	FProcessInputDelegateBP ProcessInputDelegateBP;
 	TMap<TWeakObjectPtr<UObject>, TMap<FGameplayTag, TMap<ETriggerEvent, int32>>> DisabledInputs;

@@ -5,6 +5,9 @@
 #include "DamageHitTypes.h"
 #include "DamageHitProcessComponent.generated.h"
 
+class AWcCharacter;
+struct FHitEffectTableRow;
+
 UENUM(BlueprintType)
 enum class EHitReactionDirection : uint8
 {
@@ -16,7 +19,7 @@ enum class EHitOutcome : uint8
 	Invulnerable, SelfHit, InvalidTarget, MissingEffect, MissingCalculator, Rejected, Resolved
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDamageHitReaction, const FDamageHitContext&, Context);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDamageHitReaction, const FDamageHitContext&, InContext);
 
 UCLASS(Blueprintable, ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class GAMEANIMATIONSAMPLE_API UDamageHitProcessComponent : public UActorComponent
@@ -50,6 +53,9 @@ private:
 		TOptional<EHitReactionDirection> Direction = {};
 	};
 	FResolution ResolveHit(AActor* Target, FDamageHitContext& Context);
+	bool ResolveHitEffect(FDamageHitContext& Context, FHitEffectTableRow& Effect) const;
+	void ApplyBackForce(const FHitEffectTableRow& Effect, const FVector& Direction);
+	void PlayHitReaction(const AWcCharacter& Character, EHitReactionDirection Direction, EHitImpact Impact);
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UPlayMontageCallbackProxy> HitMontageProxy;

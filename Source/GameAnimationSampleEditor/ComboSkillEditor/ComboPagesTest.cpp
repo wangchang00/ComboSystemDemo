@@ -3,6 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "ComboSystemGraph.h"
 #include "ComboSystemGraphEdge.h"
+#include "ComboSystemGraphNodeFactory.h"
+#include "SGraphPanel.h"
 #include "ComboSystemGraphEntryNode.h"
 #include "ComboSystemGraphJumpNode.h"
 #include "ComboSystemGraphSchema.h"
@@ -58,6 +60,33 @@ bool FComboPagesTest::RunTest(const FString&)
 	TestTrue(TEXT("Cross page jump"), Jump->GetTargetSlot() == A);
 	if (!TestTrue(TEXT("Link jump"), Page->GetSchema()->TryCreateConnection(B->GetOutputPins()[0], Jump->GetInputPin()))) return false;
 	auto* Edge = CastChecked<UComboSystemGraphEdge>(Page->Nodes.Last());
+	{
+		// 首次打开时两个端点都未绘制，卡片旧位置也在视口外。
+		auto Panel = SNew(SGraphPanel).GraphObj(Page);
+		auto From = SNew(SComboSystemGraphNode, B);
+		auto To = SNew(SComboSystemGraphNode, Jump);
+		auto Card = SNew(SComboSystemGraphNode, Edge);
+		Panel->AddGraphNode(From);
+		Panel->AddGraphNode(To);
+		Panel->AddGraphNode(Card);
+		From->SlatePrepass();
+		To->SlatePrepass();
+		Card->SlatePrepass();
+		TestFalse(TEXT("Transition gets layout before clipping"), Card->ShouldAllowCulling());
+		TestFalse(TEXT("Connected endpoints preserve real pins"), From->ShouldAllowCulling() || To->ShouldAllowCulling());
+		Edge->NodePosX = -10000;
+		Card->PerformSecondPassLayout({});
+		const int32 X = Edge->NodePosX;
+		TestTrue(TEXT("Unpainted transition between endpoints"), X > B->NodePosX && X < Jump->NodePosX);
+		B->NodePosX += 2000;
+		Jump->NodePosX += 2000;
+		Card->PerformSecondPassLayout({});
+		TestEqual(TEXT("Offscreen transition follows endpoints"), Edge->NodePosX, X + 2000);
+		B->NodePosX -= 2000;
+		Jump->NodePosX -= 2000;
+		Card->PerformSecondPassLayout({});
+		TestEqual(TEXT("Transition returns to original position"), Edge->NodePosX, X);
+	}
 	Edge->TransitionData.Type = EComboTransitionType::Auto;
 	Edge->TransitionData.Priority = 12;
 	Edge->TransitionData.Conditions.Add(NewObject<UComboCondition_ElapsedTime>(Edge));

@@ -49,12 +49,16 @@ public:
 	TObjectPtr<class UDamageHitProcessComponent> DamageHitProcessComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+	TObjectPtr<class UBackForceComponent> BackForceComponent;
+
+	const struct FMonsterTableRow* FindMonsterRow() const;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<class UDamageCalculateComponent> DamageCaculateComponent;
 
 protected:
 	virtual void BeginPlay() override;
 
 private:
-	const struct FMonsterTableRow* FindMonsterRow() const;
 	void InitializeMonsterAppearance(const FMonsterTableRow& Row);
 };
