@@ -3,6 +3,7 @@
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
 #include "GameAnimationSample/Camera/FocusComponent.h"
+#include "GameAnimationSample/Camera/WcCameraManager.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
@@ -41,7 +42,7 @@ namespace FocusFramingDebug
 
 		// 游戏调试画布已经按本地玩家视口平移和裁切，不能使用编辑器 ImGui 窗口尺寸。
 		const auto& Config = Focus->FocusCameraConfig.Framing;
-		const auto& Follow = Focus->FocusCameraConfig.Follow;
+
 		const FFocusFramingGuides Guides(Config);
 		const double W = Canvas->ClipX, H = Canvas->ClipY;
 		const double P = W * Guides.PlayerX(), T = W * Guides.TargetX(), M = W * Guides.CenterX();
@@ -49,16 +50,37 @@ namespace FocusFramingDebug
 		const FLinearColor Cyan(0.02f, 0.85f, 1.f);
 		const FLinearColor Gold(1.f, 0.6f, 0.04f);
 		const FLinearColor White(1.f, 1.f, 1.f, 0.65f);
-		if (Follow.bUseDeadZone)
+		// 画出实际参与求解的虚拟目标与世界空间圆柱。固定的金色线仍表示理想投影。
+		const auto* Manager = Cast<AWcCameraManager>(PC->PlayerCameraManager);
+		const auto* Modify = Manager ? Manager->GetFocusCameraModify() : nullptr;
+		if (const auto* Virtual = Modify ? Modify->GetVirtualTarget() : nullptr)
 		{
-			auto DrawZone = [&](FVector2D Extent, FLinearColor Color)
+			const FVector Center = Virtual->Location + FVector(0., 0., Config.TargetHeight);
+			auto DrawZone = [&](const FVector2D& Extent, const FLinearColor& Color)
 			{
-				const FVector2D Min(FMath::Max(1., T - W * Extent.X), FMath::Max(1., Y - H * Extent.Y));
-				const FVector2D Max(FMath::Min(W - 1., T + W * Extent.X), FMath::Min(H - 1., Y + H * Extent.Y));
-				Canvas->K2_DrawBox(Min, Max - Min, 2.f, Color);
+				for (int32 I = 0; I < 32; ++I)
+				{
+					auto Project = [&](int32 Index, double Z)
+					{
+						const double Angle = UE_TWO_PI * Index / 32.;
+						return Canvas->Project(Center + FVector(Extent.X * FMath::Cos(Angle), Extent.X * FMath::Sin(Angle), Z));
+					};
+					auto Line = [&](const FVector& A, const FVector& B)
+					{
+						if (A.Z > 0. && B.Z > 0.) Canvas->K2_DrawLine(FVector2D(A), FVector2D(B), 1.5f, Color);
+					};
+					const FVector Top = Project(I, Extent.Y), Bottom = Project(I, -Extent.Y);
+					Line(Top, Project(I + 1, Extent.Y));
+					Line(Bottom, Project(I + 1, -Extent.Y));
+					if (I % 8 == 0) Line(Top, Bottom);
+				}
 			};
-			DrawZone(Follow.SoftExtent(), FLinearColor(1.f, 0.22f, 0.04f));
-			DrawZone(Follow.DeadExtent(), FLinearColor(0.08f, 1.f, 0.35f));
+			if (!Modify->IsSwitchingTarget())
+			{
+				DrawZone(Virtual->SoftExtent, FLinearColor(1.f, 0.22f, 0.04f));
+				DrawZone(Virtual->DeadExtent, FLinearColor(0.08f, 1.f, 0.35f));
+			}
+			DrawProjection(*Canvas, Center, FLinearColor::White);
 		}
 		Canvas->K2_DrawLine({P, 0}, {P, H}, 1.f, Cyan);
 		Canvas->K2_DrawLine({T, 0}, {T, H}, 1.f, Gold);
@@ -113,6 +135,16 @@ namespace FocusFramingDebug
 		bChanged |= DrawPercent("目标纵向位置", Framing.TargetY, 10.f, 90.f);
 		constexpr auto Clamp = ImGuiSliderFlags_AlwaysClamp;
 		constexpr float Max = TNumericLimits<float>::Max();
+		if (ImGui::TreeNode("镜头过渡"))
+		{
+			bChanged |= ImGui::DragFloat("锁定过渡时长", &Settings.LockDuration, 0.01f, 0.f, Max, "%.2f s", Clamp);
+			ImGui::SetItemTooltip("0 秒立即对准。非零时受最大水平转速限制。锁定过渡曲线在主角的锁定相机配置 → 镜头过渡中编辑。");
+			bChanged |= ImGui::DragFloat("切锁过渡时长", &Settings.SwitchDuration, 0.01f, 0.f, Max, "%.2f s", Clamp);
+			ImGui::SetItemTooltip("0 秒直接切换虚拟目标。切锁过渡曲线在主角的锁定相机配置 → 镜头过渡中编辑。");
+			bChanged |= ImGui::DragFloat("解锁过渡时长", &Settings.UnlockDuration, 0.01f, 0.f, Max, "%.2f s", Clamp);
+			ImGui::SetItemTooltip("0 秒立即恢复自由镜头。解锁过渡曲线在主角的锁定相机配置 → 镜头过渡中编辑。");
+			ImGui::TreePop();
+		}
 		bChanged |= ImGui::DragFloat("构图臂长", &Framing.ArmLength, 1.f, 100.f, Max, "%.1f cm", Clamp);
 		bChanged |= ImGui::DragFloat("目标高度修正", &Framing.TargetHeight, 0.5f, 0.f, 0.f, "%.1f cm");
 		bChanged |= ImGui::SliderFloat("最大绕转角", &Framing.MaxOrbit, 0.f, 80.f, "%.1f°", Clamp);
@@ -126,16 +158,19 @@ namespace FocusFramingDebug
 			ImGui::SameLine();
 			bChanged |= ImGui::Checkbox("弹簧阻尼", &Follow.bUseSpring);
 			ImGui::BeginDisabled(!Follow.bUseDeadZone);
-			ImGui::TextColored(ImVec4(0.32f, 1.f, 0.6f, 1.f), "绿框内保持机位");
+			ImGui::TextColored(ImVec4(0.32f, 1.f, 0.6f, 1.f), "白色十字为虚拟目标，绿色圆柱内只衰减目标惯性");
 			bChanged |= DrawPercent("水平死区半宽", Follow.DeadX, 0.f, 50.f);
 			bChanged |= DrawPercent("垂直死区半高", Follow.DeadY, 0.f, 50.f);
-			ImGui::TextColored(ImVec4(1.f, 0.55f, 0.26f, 1.f), "橙框内逐渐加速，框外全速跟随");
+			ImGui::TextColored(ImVec4(1.f, 0.55f, 0.26f, 1.f), "橙色圆柱限制目标滞后，贴身时水平半径自动收窄");
 			bChanged |= DrawPercent("水平软区半宽", Follow.SoftX, 0.f, 50.f);
 			bChanged |= DrawPercent("垂直软区半高", Follow.SoftY, 0.f, 50.f);
 			if (Follow.SoftX < Follow.DeadX || Follow.SoftY < Follow.DeadY)
 			{
-				ImGui::TextWrapped("软区小于死区的轴按死区边界直接进入全速跟随。");
+				ImGui::TextWrapped("软区小于死区的轴越界后直接以全速为目标。");
 			}
+			bChanged |= ImGui::SliderFloat("软区响应过渡速度", &Follow.SoftTransitionSpeed, 0.f, 60.f, "%.1f", Clamp);
+			bChanged |= ImGui::SliderFloat("死区惯性衰减速度", &Follow.DeadZoneDecaySpeed, 0.f, 60.f, "%.1f", Clamp);
+			ImGui::TextWrapped("过渡为 0 时直接切换强度，衰减为 0 时虚拟目标立即停止，镜头仍完成构图。");
 			bChanged |= ImGui::DragFloat("主角水平死区", &Follow.PlayerRadius, 0.25f, 0.f, Max, "%.1f cm", Clamp);
 			bChanged |= ImGui::DragFloat("主角垂直死区", &Follow.PlayerHalfHeight, 0.25f, 0.f, Max, "%.1f cm", Clamp);
 			ImGui::EndDisabled();

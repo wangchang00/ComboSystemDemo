@@ -27,7 +27,7 @@
 | 保持 | 每 0.1 s 校验，连续遮挡从首次检测起容忍 1.5 s。保持不复查视锥。仅死亡或销毁默认尝试按首锁规则补锁。手动解锁、越界、持续遮挡等不补锁。 | [FocusTypes.h](../Source/GameAnimationSample/Camera/FocusTypes.h) |
 | 切换 | 视空间取 `p=(Y/X,Z/X)`，只考虑当前点指定一侧，最小化 `距离(p,当前点)+0.1×角色距离/搜索半径`。成功冷却 0.25 s。鼠标 0.15 s 内横向累计 30，右杆处理后阈值 35，回中阈值 12.25。 | [FocusComponent.h](../Source/GameAnimationSample/Camera/FocusComponent.h)、`HandleSwitchInput` |
 | 相机与步态 | 锁定时拦截水平、俯仰输入，按双方角色原点偏移跟随，速度 10 / 6，基础俯角 10°，水平间距 ≤50 cm 保持视角。标记另用骨骼或回退点。移动仍按控制器水平朝向，`GetWantsToStrafe` 读取有效目标。 | [FocusCameraModify.cpp](../Source/GameAnimationSample/Camera/FocusCameraModify.cpp)、[WcCameraManager.cpp](../Source/GameAnimationSample/Camera/WcCameraManager.cpp) |
-| 攻击 | `UMotionWrapModify_ToMoveInput` 按上次移动输入修正根运动偏航，无输入沿用动画。方向派生将输入转入角色局部空间。伤害使用独立形状扫掠。 | [转向修正](../Source/GameAnimationSample/ComboSystem/Notify/MotionWrapModify.cpp)、[方向条件](../Source/GameAnimationSample/ComboSystem/Condition/ComboCondition_InputDirection.cpp)、[命中检测](../Source/GameAnimationSample/HitSystem/DamageShapeComponent.cpp) |
+| 攻击 | `UMotionWrapModify_AttackAttraction` 在未锁定时按移动输入转向，无输入沿用动画。锁定时逐帧朝向锁定点，可修正水平根运动。方向派生将输入转入角色局部空间。伤害使用独立形状扫掠。 | [转向修正](../Source/GameAnimationSample/ComboSystem/Notify/MotionWrapModify.cpp)、[方向条件](../Source/GameAnimationSample/ComboSystem/Condition/ComboCondition_InputDirection.cpp)、[命中检测](../Source/GameAnimationSample/HitSystem/DamageShapeComponent.cpp) |
 
 **现有首锁并不总偏向远处。** 默认分数为 `0.7 × cos(镜头到目标挂点的夹角) + 0.3 × (1 − 角色间距离 / 1500)`。例中玩家和相机均朝前，忽略高差与骨骼偏移，三名敌人都可见。
 
@@ -56,7 +56,12 @@
 | 重击 4 | 100 | 285 | |
 | 闪避 | 82 | 无 | 保持移动输入驱动 |
 
-**按动作显式启用。** 仅根据外层通知类型接入会漏掉重击 1，全局改修正器会误伤闪避。建议把模式配在修正器实例，默认沿用旧逻辑，仅给轻击 1 开启试验。每次动作的目标保存在运行时实例中，禁止写回共享通知资产。轻击 1 约有 137° 的理论转角，重击 1 只有约 62°。实际转角还受播放速度、切帧与打断影响。
+**配置攻击吸附。** 在蒙太奇通知的 Root Motion Modifier 上调整参数。重击 1 使用通用 MotionWarping 通知，也在内部修改器上配置。闪避关闭“使用锁定目标”，保留输入转向。
+
+- “最大转向速度”默认 720°/s。锁定时每帧重新读取锁定点，解除锁定后恢复输入转向。
+- “修正锁定位移”默认开启。目标中心距离在 500 cm 内时，按窗口剩余时间分配水平位移，速度上限 800 cm/s，距目标中心 120 cm 停下。过近时不会后退。超出范围或关闭修正时保留动画位移。
+- “碰撞停止”默认开启，独立于位移修正。锁定时按角色胶囊的阻挡响应检测水平路径，触碰后停止本窗口余下的水平移动，保留转向和动画高度。
+轻击 1 约有 137° 的理论转角，重击 1 只有约 62°。实际转角还受播放速度、切帧与打断影响。
 
 ## 第一轮试验设计
 

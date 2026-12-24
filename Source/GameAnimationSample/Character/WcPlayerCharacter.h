@@ -62,7 +62,7 @@ private:
 
 	FDelegateHandle PlayerInputHandle;
 	double MouseGestureStart = 0.;
-	double MouseTravel = 0.;
+	FVector2D MouseTravel = FVector2D::ZeroVector;
 	bool bMouseSwitched = false;
 	bool bStickSwitched = false;
 };

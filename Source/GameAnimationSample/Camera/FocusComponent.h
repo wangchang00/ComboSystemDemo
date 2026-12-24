@@ -25,11 +25,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="锁定配置"))
 	FFocusConfig FocusConfig;
 
-	/** 短时间内累计的鼠标水平位移，数值越大越不容易误切换。 */
+	/** 短时间内累计的鼠标二维位移长度，数值越大越不容易误切换。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus|Input", meta=(DisplayName="鼠标切换阈值", ClampMin="1"))
 	float MouseSwitchThreshold = 30.f;
 
-	/** 对应 IA_Look_Gamepad 经输入映射修饰后的水平值，当前满杆约为 90。 */
+	/** 对应 IA_Look_Gamepad 经输入映射修饰后的二维向量长度。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus|Input", meta=(DisplayName="右摇杆切换阈值", ClampMin="0.01"))
 	float StickSwitchThreshold = 35.f;
 
@@ -71,7 +71,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Focus")
 	void StopFocus();
 
-	/** 按视野中的左右位置切换，找不到候选时保持当前锁定。 */
+	/** 从当前锁定点沿屏幕方向切换。X 向右，Y 向下，输入长度不影响评分。 */
+	UFUNCTION(BlueprintCallable, Category="Focus|Input", meta=(DisplayName="按屏幕方向切换锁定目标"))
+	bool SwitchFocusByDirection(FVector2D ScreenDirection);
+
+	/** 保留原有左右切换入口，与二维切换共用评分和冷却。 */
 	UFUNCTION(BlueprintCallable, Category="Focus")
 	bool SwitchFocusTarget(EFocusSwitchDirection Direction);
 
@@ -121,7 +125,7 @@ private:
 	double LostSightSince = -1.;
 	double NextSwitchTime = 0.;
 
-	AWcCharacter* FindTarget(TOptional<EFocusSwitchDirection> Switch = {}) const;
+	AWcCharacter* FindTarget(TOptional<FVector2D> SwitchDirection = {}) const;
 	bool HasSight(const AWcCharacter& Target) const;
 	TOptional<EFocusLostReason> GetInvalidReason(AWcCharacter* Target) const;
 	void ChangeTarget(AWcCharacter& Target);

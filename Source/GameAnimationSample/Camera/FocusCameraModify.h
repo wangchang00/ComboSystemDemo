@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Curves/CurveFloat.h"
 #include "UObject/Object.h"
 #include "FocusCameraModify.generated.h"
 
@@ -52,7 +53,7 @@ struct GAMEANIMATIONSAMPLE_API FFocusFramingConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="穿身恢复距离", ClampMin="0", Units="cm"))
 	float ResumeDistance = 80.f;
 
-	/** 碰撞恢复、解锁过渡和关闭弹簧时的位置跟随。0 表示直接应用。 */
+	/** 碰撞恢复和关闭弹簧时的位置跟随。0 表示直接应用。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="构图过渡速度", ClampMin="0"))
 	float BlendSpeed = 10.f;
 
@@ -61,7 +62,7 @@ struct GAMEANIMATIONSAMPLE_API FFocusFramingConfig
 	float ProbeRadius = 12.f;
 };
 
-/** 屏幕范围均为相对目标基准点的单侧距离。软区外沿包含死区。 */
+/** 敌人死区和软区按画幅比例配置，运行时换算成虚拟目标周围的世界空间圆柱。 */
 USTRUCT(BlueprintType)
 struct GAMEANIMATIONSAMPLE_API FFocusFollowConfig
 {
@@ -81,6 +82,14 @@ struct GAMEANIMATIONSAMPLE_API FFocusFollowConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="垂直软区半高", ClampMin="0", ClampMax="0.5"))
 	float SoftY = 0.12f;
+
+	/** 平滑软区内外的跟随强度。数值越大变化越快，0 表示立即切换。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="软区响应过渡速度", ClampMin="0"))
+	float SoftTransitionSpeed = 12.f;
+
+	/** 虚拟目标进入死区后的惯性衰减速度，0 表示立即停止虚拟目标。镜头仍向完整构图收敛。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="死区惯性衰减速度", ClampMin="0"))
+	float DeadZoneDecaySpeed = 18.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="主角水平死区", ClampMin="0", Units="cm"))
 	float PlayerRadius = 15.f;
@@ -145,6 +154,30 @@ struct GAMEANIMATIONSAMPLE_API FFocusCameraConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="死区与弹簧跟随"))
 	FFocusFollowConfig Follow;
 
+	/** 从当前机位进入双人构图。0 表示立即对准，非零时仍受最大水平转速限制。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="锁定过渡时长", ClampMin="0", Units="s"))
+	float LockDuration = 0.35f;
+
+	/** 横轴为归一化时间，纵轴为进入构图的进度。空曲线使用平滑缓入缓出。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="锁定过渡曲线"))
+	FRuntimeFloatCurve LockCurve;
+
+	/** 虚拟目标沿主角周围过渡的时间。0 表示直接切换构图输入，镜头仍受跟随和限速约束。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="切锁过渡时长", ClampMin="0", Units="s"))
+	float SwitchDuration = 0.25f;
+
+	/** 横轴为归一化时间，纵轴为过渡进度，建议从 (0,0) 到 (1,1)。空曲线默认平滑缓入缓出。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="切锁过渡曲线"))
+	FRuntimeFloatCurve SwitchCurve;
+
+	/** 从当前构图恢复到实时自由镜头。0 表示立即恢复，不影响输入接管。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="解锁过渡时长", ClampMin="0", Units="s"))
+	float UnlockDuration = 0.30f;
+
+	/** 横轴为归一化时间，纵轴为恢复自由镜头的进度。空曲线使用平滑缓入缓出。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="解锁过渡曲线"))
+	FRuntimeFloatCurve UnlockCurve;
+
 	/** 基础控制器俯角。双人构图开启时，最终画面由目标纵向位置决定。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="基础俯视角度", Units="deg", ClampMin="0", ClampMax="89"))
 	float DownAngle = 10.f;
@@ -167,6 +200,19 @@ struct GAMEANIMATIONSAMPLE_API FFocusCameraConfig
 	float MinDistance = 50.f;
 };
 
+/** 世界空间构图输入。Extent 的 X 为水平半径、Y 为垂直半高，单位 cm。 */
+struct FFocusVirtualTarget
+{
+	FVector Location = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	FVector2D Response = FVector2D(0.4, 0.4);
+	FVector2D DeadExtent = FVector2D::ZeroVector;
+	FVector2D SoftExtent = FVector2D::ZeroVector;
+
+	void Update(const FVector& Actual, const FVector2D& FrameSize, double Distance,
+		const FFocusFollowConfig& Follow, float Dt);
+};
+
 /** 每个本地相机独立保存构图过渡。控制旋转和最终镜头分开处理。 */
 UCLASS()
 class GAMEANIMATIONSAMPLE_API UFocusCameraModify : public UObject
@@ -179,8 +225,35 @@ public:
 
 	void UpdateFraming(const AWcPlayerCharacter& Player, float DeltaTime, struct FMinimalViewInfo& View);
 	void ResetFraming();
+	bool IsSwitchingTarget() const { return SwitchArc.IsSet(); }
+	const FFocusVirtualTarget* GetVirtualTarget() const { return (bFilteringTarget || IsSwitchingTarget()) ? &VirtualTarget : nullptr; }
 
 private:
+	// 进入时记录当前姿态，退出时记录相对自由镜头的差值。两者互斥。
+	struct FViewTransition
+	{
+		FRotator Rotation;
+		FVector Offset;
+		FVector Lag;
+		double EndYaw;
+		double Elapsed = 0.;
+		double Advance(float Dt, float Duration, const FRuntimeFloatCurve& Curve);
+	};
+	TOptional<FViewTransition> Entering;
+	TOptional<FViewTransition> Leaving;
+
+	/** 起点保留相对主角的极坐标。终点逐帧展开角度，防止越过 ±180° 后反向绕行。 */
+	struct FSwitchArc
+	{
+		double StartYaw;
+		double StartRadius;
+		double StartHeight;
+		double EndYaw;
+		double Elapsed = 0.;
+	};
+	TOptional<FSwitchArc> SwitchArc;
+	void UpdateSwitchArc(const FVector& Center, const FVector& Direction, const FFocusCameraConfig& Settings, float Dt);
+
 	void UpdateLockedPose(const AActor& Target, const FFocusCameraConfig& Settings, const FVector& Pivot,
 		const FVector& PlayerLocation, double SocketZ, const FVector2D& TanHalfFov, float DeltaTime);
 
@@ -191,6 +264,8 @@ private:
 	FVector PivotLag = FVector::ZeroVector;
 	FVector PivotVelocity = FVector::ZeroVector;
 	FVector OffsetVelocity = FVector::ZeroVector;
+	FFocusVirtualTarget VirtualTarget;
+	bool bFilteringTarget = false;
 	double YawVelocity = 0.;
 	double PitchVelocity = 0.;
 	float AcquireTime = 0.f;

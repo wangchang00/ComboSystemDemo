@@ -91,6 +91,19 @@ bool FFocusCameraFramingTest::RunTest(const FString& Parameters)
 		&& ArmBefore == Arm->TargetArmLength && SocketBefore.Equals(Arm->SocketOffset));
 
 	auto& Follow = Settings.Follow;
+	// 固定深度下验证水平半径、竖直半高和贴身滞后上限，不受镜头转动影响。
+	FFocusVirtualTarget Probe;
+	const FVector2D FrameSize(1000., 500.);
+	const FVector ProbePoint(70., 0., 45.);
+	for (int32 Index = 0; Index < 120; ++Index)
+	{
+		Probe.Update(ProbePoint, FrameSize, 500., Follow, 1.f / 60.f);
+	}
+	TestTrue(TEXT("Fixed depth filters exactly the excess on both axes"),
+		Probe.Location.Equals(FVector(30., 0., 20.), 0.001));
+	Probe.Update(ProbePoint, FrameSize, 60., Follow, 1.f / 60.f);
+	TestTrue(TEXT("Close target lag limited to one quarter of distance"),
+		FMath::IsNearlyEqual(FVector::Dist2D(ProbePoint, Probe.Location), 15., 0.001));
 	const FVector EnemyStart = Enemy->GetActorLocation();
 	const auto ReturnToCenter = [&]()
 	{
@@ -98,6 +111,8 @@ bool FFocusCameraFramingTest::RunTest(const FString& Parameters)
 		Follow.bUseDeadZone = false;
 		for (int32 Index = 0; Index < 120; ++Index) Update();
 		Follow.bUseDeadZone = true;
+		// 等待软区响应系数回落，确保不同试验以相同的速度状态起步。
+		for (int32 Index = 0; Index < 60; ++Index) Update();
 		return Update();
 	};
 	const auto Stable = ReturnToCenter();
@@ -118,32 +133,84 @@ bool FFocusCameraFramingTest::RunTest(const FString& Parameters)
 	Enemy->SetActorLocation(EnemyStart + PerX * 0.07);
 	const auto Soft = Update();
 	const double SoftStep = FMath::Abs(Soft.Rotation.Yaw - Stable.Rotation.Yaw);
-	TestTrue(TEXT("Soft horizontal follow leaves pitch alone"), SoftStep > 0.001
-		&& FMath::Abs(Soft.Rotation.Pitch - Stable.Rotation.Pitch) < 0.0001);
+	TestTrue(TEXT("Virtual target starts moving after horizontal exit"), SoftStep > 0.001);
+	const auto* Modify = Manager->GetFocusCameraModify();
+	if (!TestNotNull(TEXT("Active virtual target"), Modify->GetVirtualTarget())) return false;
+	const auto Virtual = [&]() { return Modify->GetVirtualTarget()->Location; };
 	for (int32 Index = 0; Index < 180; ++Index) Update();
-	const double Edge = Screen(Update(), Enemy->GetActorLocation()).X;
-	AddInfo(FString::Printf(TEXT("Dead zone right edge X %.4f, settled %.4f"), T.X + Follow.DeadX, Edge));
-	TestTrue(TEXT("Correct only the excess beyond the dead zone"), FMath::Abs(Edge - T.X - Follow.DeadX) < 0.003);
+	const auto Filtered = Update();
+	const auto* State = Modify->GetVirtualTarget();
+	const double Lag = FVector::Dist2D(State->Location, Enemy->GetActorLocation());
+	// 镜头转动会改变参考深度，扩大的死区允许静止目标留在内部。
+	AddInfo(FString::Printf(TEXT("Virtual target: lag %.3f cm, radius %.3f cm"), Lag, State->DeadExtent.X));
+	TestTrue(TEXT("Dynamic lag settles inside the dead radius"),
+		Lag > 0. && Lag <= State->DeadExtent.X + 0.001 && State->Velocity.IsNearlyZero(0.01));
+	const FVector2D Projected = Screen(Filtered, Virtual());
+	TestTrue(TEXT("Both screen coordinates follow the same virtual target"),
+		Projected.Equals(T, 0.003) && FMath::Abs(Screen(Filtered, Start).X - P.X) < 0.003);
+
 	ReturnToCenter();
 	Follow.SoftX = 0.06f;
 	Enemy->SetActorLocation(EnemyStart + PerX * 0.07);
 	const auto Fast = Update();
-	TestTrue(TEXT("Same error outside the soft zone follows faster"), FMath::Abs(Fast.Rotation.Yaw - Stable.Rotation.Yaw) > SoftStep);
+	TestTrue(TEXT("Tighter soft zone catches up faster"), Fast.Rotation.Yaw - Stable.Rotation.Yaw > SoftStep);
 	Follow.SoftX = 0.1f;
-	Enemy->SetActorLocation(EnemyStart);
-	TestTrue(TEXT("No residual angular drift on reentry"), SamePose(Fast, Update()));
+	const FVector Entry = Virtual();
+	Enemy->SetActorLocation(Entry);
+	Update();
+	const FVector Coast = Virtual();
+	Update();
+	const double FirstCoast = FVector::DotProduct(Coast - Entry, Right);
+	const double SecondCoast = FVector::DotProduct(Virtual() - Coast, Right);
+	TestTrue(TEXT("Virtual target coasts then decays inside dead zone"),
+		FirstCoast > SecondCoast && SecondCoast > 0. &&
+		FMath::IsNearlyEqual(SecondCoast / FirstCoast, FMath::Exp(-double(Follow.DeadZoneDecaySpeed) / 60.), 0.001));
+	for (int32 Index = 0; Index < 120; ++Index) Update();
+	const auto Stopped = Update();
+	TestTrue(TEXT("Inertia settles without sustained drift"), SamePose(Stopped, Update()));
+
+	ReturnToCenter();
+	Follow.SoftTransitionSpeed = Follow.DeadZoneDecaySpeed = 0.f;
+	Follow.SoftX = 0.06f;
+	Enemy->SetActorLocation(EnemyStart + PerX * 0.07);
+	const auto Instant = Update();
+	TestTrue(TEXT("Soft transition smooths target input"), Instant.Rotation.Yaw > Fast.Rotation.Yaw);
+	const FVector Frozen = Virtual();
+	Enemy->SetActorLocation(Frozen);
+	const auto Continued = Update();
+	TestTrue(TEXT("Zero decay freezes input but lets the pose converge"),
+		Virtual().Equals(Frozen, 0.001) && Continued.Rotation.Yaw > Instant.Rotation.Yaw);
+
+	Follow = FFocusFollowConfig{};
+	for (const int32 Rate : {30, 60, 120})
+	{
+		ReturnToCenter();
+		Follow.DeadZoneDecaySpeed = 0.5f;
+		Enemy->SetActorLocation(EnemyStart + PerX * 0.17);
+		Update(1.f / Rate);
+		const FVector Origin = Virtual();
+		Enemy->SetActorLocation(Origin);
+		for (int32 Index = 0; Index < Rate * 2; ++Index) Update(1.f / Rate);
+		const auto* End = Modify->GetVirtualTarget();
+		TestTrue(FString::Printf(TEXT("Bounded virtual target coast at %d fps"), Rate),
+			End && FVector::Dist2D(Origin, End->Location) <= End->DeadExtent.X + 0.001);
+	}
+	Follow = FFocusFollowConfig{};
 	ReturnToCenter();
 	Enemy->SetActorLocation(EnemyStart + PerY * 0.08);
 	const auto Vertical = Update();
-	TestTrue(TEXT("Vertical correction independent of yaw"), Vertical.Rotation.Pitch > Stable.Rotation.Pitch
-		&& FMath::Abs(Vertical.Rotation.Yaw - Stable.Rotation.Yaw) < 0.0001);
+	TestTrue(TEXT("Vertical exit moves virtual height and pitch"),
+		Virtual().Z > EnemyStart.Z && Vertical.Rotation.Pitch > Stable.Rotation.Pitch);
 	ReturnToCenter();
 	Hero->SetActorLocation(Start + FVector(25., 0., 12.));
 	const auto Moving = Update();
 	TestTrue(TEXT("Spring smooths virtual pivot"), Moving.Location.X > Stable.Location.X
 		&& Moving.Location.X < Stable.Location.X + 10.);
 	for (int32 Index = 0; Index < 120; ++Index) Update();
-	TestTrue(TEXT("Virtual pivot follows only excess movement"), Update().Location.Equals(Stable.Location + FVector(10., 0., 4.), 0.05));
+	const auto PivotMoved = Update();
+	TestTrue(TEXT("Virtual pivot follows excess and recomputes the entire pose"),
+		!SamePose(PivotMoved, Stable) && Virtual().Equals(EnemyStart, 0.001)
+		&& Screen(PivotMoved, EnemyStart).Equals(T, 0.003));
 	Hero->SetActorLocation(Start);
 	ReturnToCenter();
 	Follow.bUseDeadZone = false;
@@ -238,13 +305,130 @@ bool FFocusCameraFramingTest::RunTest(const FString& Parameters)
 	Config.bEnabled = false;
 	TestTrue(TEXT("Off uses blueprint camera"), Update().Location.Equals(Free.Location, 0.1) && Focus->IsFocusing());
 	Config.bEnabled = true;
-	Update();
+	// 等进入构图完成，再单独验证默认解锁曲线。
+	Update(Settings.LockDuration);
 	Config.BlendSpeed = 10.f;
 	Focus->StopFocus();
 	const auto Leaving = Update();
 	TestTrue(TEXT("Smooth exit"), !Leaving.Location.Equals(Free.Location, 1.) && !Leaving.Location.Equals(Reverse.Location, 1.));
 	for (int32 Index = 0; Index < 90; ++Index) Update();
 	TestTrue(TEXT("Back to free camera"), Update().Location.Equals(Free.Location, 0.1));
+
+	// 从相同自由机位进入，分别验证两条独立曲线、端点和打断时的连续性。
+	Settings.LockDuration = 0.5f;
+	Settings.UnlockDuration = 0.25f;
+	Settings.LockCurve.GetRichCurve()->AddKey(0.5f, 0.25f);
+	Settings.UnlockCurve.GetRichCurve()->AddKey(0.5f, 0.75f);
+	if (!Focus->SetFocusTarget(Enemy)) return false;
+	const auto QuarterPose = Update(0.25f);
+	const double QuarterYaw = FMath::FindDeltaAngleDegrees(Free.Rotation.Yaw, Reverse.Rotation.Yaw) * 0.25;
+	TestTrue(TEXT("Lock custom curve at half time"), FMath::IsNearlyEqual(
+		FMath::FindDeltaAngleDegrees(Free.Rotation.Yaw, QuarterPose.Rotation.Yaw), QuarterYaw, 0.001));
+	TestTrue(TEXT("Lock reaches composition on time"), SamePose(Update(0.25f), Reverse));
+	Focus->StopFocus();
+	TestTrue(TEXT("Independent unlock curve"), SamePose(Update(0.125f), QuarterPose));
+	if (!Focus->SetFocusTarget(Enemy)) return false;
+	TestTrue(TEXT("Relock starts at current exit pose"), SamePose(Update(0.f), QuarterPose));
+	Focus->StopFocus();
+	TestTrue(TEXT("Interrupted entry keeps pose"), SamePose(Update(0.f), QuarterPose));
+	TestTrue(TEXT("Unlock reaches free pose on time"), SamePose(Update(0.25f), Free));
+	Settings.LockDuration = Settings.UnlockDuration = 0.f;
+	if (!Focus->SetFocusTarget(Enemy)) return false;
+	TestTrue(TEXT("Zero duration lock"), SamePose(Update(0.f), Reverse));
+	Focus->StopFocus();
+	TestTrue(TEXT("Zero duration unlock"), SamePose(Update(0.f), Free));
+
+	// 复现贴身绕行后停步，同时比较开启和关闭过滤时的最终机位。
+	Settings = FFocusCameraConfig{};
+	Config.ArmLength = 151.f;
+	Config.MaxOrbit = 35.5f;
+	Config.Separation = 0.2354f;
+	Config.TargetHeight = 39.f;
+	Config.TargetY = 0.4349f;
+	Follow.DeadX = 0.0186f;
+	Follow.DeadY = 0.0294f;
+	Arm->bDoCollisionTest = false;
+	Enemy->SetActorLocation(Start);
+	Hero->SetActorLocation(Start - FVector(61., 0., 0.));
+	if (!TestTrue(TEXT("Relock at close range"), Focus->SetFocusTarget(Enemy))) return false;
+	for (int32 Index = 0; Index < 120; ++Index) Update();
+	for (int32 Index = 1; Index <= 90; ++Index)
+	{
+		Hero->SetActorLocation(Start - FRotator(0., Index * 2., 0.).Vector() * 61.);
+		Update();
+	}
+	for (int32 Index = 0; Index < 180; ++Index) Update();
+	const auto Close = Update();
+	const auto* Rest = Modify->GetVirtualTarget();
+	TestTrue(TEXT("Stationary enemy keeps the same world anchor during orbit"),
+		Rest && Rest->Location.Equals(Start, 0.01));
+	// 主角死区内允许残留位置差，因此只关掉敌人死区来比较构图。
+	Follow.DeadX = Follow.DeadY = 0.f;
+	for (int32 Index = 0; Index < 120; ++Index) Update();
+	const auto Reference = Update();
+	TestTrue(TEXT("Close orbit settles to full pose without a frozen axis"), SamePose(Close, Reference));
+	Follow.bUseDeadZone = false;
+	Update();
+	TestNull(TEXT("Disabled filter releases anchor"), Modify->GetVirtualTarget());
+
+	// 极坐标过渡只改变虚拟构图输入，锁定引用立即更新。
+	Hero->SetActorLocation(Start);
+	Enemy->SetActorLocation(Start + FVector(400., 0., 0.));
+	auto* Other = World->SpawnActor<AWcCharacter>(Start - FVector(600., 0., 0.), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Second switch target"), Other)) return false;
+	ON_SCOPE_EXIT { if (IsValid(Other)) Other->Destroy(); };
+	Settings = FFocusCameraConfig{};
+	Settings.SwitchDuration = 0.5f;
+	Follow.bUseDeadZone = false;
+	Update();
+	Other->SetActorLocation(Start + FVector(-600., 0., 100.));
+	if (!TestTrue(TEXT("Switch to opposite target"), Focus->SetFocusTarget(Other))) return false;
+	Update(0.125f);
+	if (!TestTrue(TEXT("Immediate selection, delayed framing"),
+		Focus->GetFocusTarget() == Other && Modify->IsSwitchingTarget())) return false;
+	TestTrue(TEXT("Default smoothstep at quarter time"),
+		FMath::IsNearlyEqual(FVector::Dist2D(Start, Virtual()), 431.25, 0.01));
+	Update(0.125f);
+	const FVector Mid = Virtual() - Start;
+	TestTrue(TEXT("Opposite targets pass around the player at interpolated radius and height"),
+		FMath::Abs(Mid.X) < 0.01 && FMath::Abs(FMath::Abs(Mid.Y) - 500.) < 0.01 && FMath::Abs(Mid.Z - 50.) < 0.01);
+	if (!TestTrue(TEXT("Retarget during arc"), Focus->SetFocusTarget(Enemy))) return false;
+	Update(0.f);
+	TestTrue(TEXT("Retarget starts from current virtual point"),
+		Modify->IsSwitchingTarget() && Virtual().Equals(Start + Mid, 0.01));
+	Update(0.5f);
+	TestFalse(TEXT("Arc completes on time"), Modify->IsSwitchingTarget());
+
+	// 170° 到 -170° 只转 20°。自定义曲线在半程时输出四分之一进度。
+	auto Polar = [](double Yaw, double Radius) { return FRotator(0., Yaw, 0.).Vector() * Radius; };
+	Enemy->SetActorLocation(Start + Polar(170., 400.));
+	Other->SetActorLocation(Start + Polar(-170., 600.));
+	Update();
+	auto* Curve = Settings.SwitchCurve.GetRichCurve();
+	Curve->AddKey(0.f, 0.f);
+	Curve->AddKey(0.5f, 0.25f);
+	Curve->AddKey(1.f, 1.f);
+	if (!TestTrue(TEXT("Select target across wrap"), Focus->SetFocusTarget(Other))) return false;
+	Update(0.25f);
+	TestTrue(TEXT("Curve uses short arc across signed yaw boundary"),
+		Modify->IsSwitchingTarget() && Virtual().Equals(Start + Polar(175., 450.), 0.01));
+	const FVector NewCenter = Start + FVector(15., 10., 0.);
+	Hero->SetActorLocation(NewCenter);
+	Other->SetActorLocation(NewCenter + Polar(178., 800.));
+	Update(0.f);
+	TestTrue(TEXT("Arc tracks moving player and destination"),
+		Modify->IsSwitchingTarget() && Virtual().Equals(NewCenter + Polar(172., 500.), 0.01));
+	Focus->StopFocus();
+	Update();
+	TestFalse(TEXT("Unlock cancels switching"), Modify->IsSwitchingTarget());
+	Enemy->SetActorLocation(NewCenter + FVector(0., 400., 0.));
+	if (!Focus->SetFocusTarget(Enemy)) return false;
+	Update();
+	TestFalse(TEXT("Initial lock has no arc"), Modify->IsSwitchingTarget());
+	Settings.SwitchDuration = 0.f;
+	if (!Focus->SetFocusTarget(Other)) return false;
+	Update();
+	TestFalse(TEXT("Zero duration skips arc"), Modify->IsSwitchingTarget());
 	return true;
 }
 #endif

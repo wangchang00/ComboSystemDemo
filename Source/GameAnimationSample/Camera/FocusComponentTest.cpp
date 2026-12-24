@@ -66,6 +66,29 @@ bool FCharacterFocusTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Manual unlock clears strafe"), Owner->GetWantsToStrafe());
 	Focus->FocusConfig.SwitchCooldown = 0.f;
 	Focus->SetFocusTarget(Center);
+	TestFalse(TEXT("Reject zero direction"), Focus->SwitchFocusByDirection(FVector2D::ZeroVector));
+	TestFalse(TEXT("No target below"), Focus->SwitchFocusByDirection(FVector2D(0, 1)));
+	TestTrue(TEXT("Failed switch keeps target"), Focus->GetFocusTarget() == Center);
+	// 右上方向需胜过更近的正右目标，同方向优先相邻点。
+	auto* Diagonal = Spawn(600, 240);
+	auto* Farther = Spawn(600, 420);
+	if (!TestTrue(TEXT("Directional targets spawned"), Diagonal && Farther)) return false;
+	Diagonal->SetActorLocation(FVector(600, 240, 240));
+	Farther->SetActorLocation(FVector(600, 420, 420));
+	Right->SetActorLocation(FVector(600, 120, 0));
+	TestTrue(TEXT("Diagonal alignment and screen distance"),
+		Focus->SwitchFocusByDirection(FVector2D(8, -8)) && Focus->GetFocusTarget() == Diagonal);
+	{
+		// 从画面中心看两个目标都在右上方，但从当前锁定点看，下一个目标在正右方。
+		TGuardValue<float> NarrowCone(Focus->FocusConfig.SwitchHalfAngle, 15.f);
+		Farther->SetActorLocation(FVector(600, 420, 240));
+		TestTrue(TEXT("Switch relative to current point, not screen center"),
+			Focus->SwitchFocusByDirection(FVector2D(1, 0)) && Focus->GetFocusTarget() == Farther);
+	}
+	Diagonal->Destroy();
+	Farther->Destroy();
+	Right->SetActorLocation(FVector(500, 400, 0));
+	Focus->SetFocusTarget(Center);
 	TestTrue(TEXT("Switch left"), Focus->SwitchFocusLeft());
 	TestTrue(TEXT("Left selected"), Focus->GetFocusTarget() == Left);
 	Left->AttributeSet->InitHealth(0.f);

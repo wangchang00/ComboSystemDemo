@@ -9,6 +9,9 @@
 #include "GameAnimationSample/Data/TableDefine.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "SceneView.h"
 #include "Engine/World.h"
 #include "GameAnimationSample/Character/WcCharacter.h"
 #include "GameFramework/PlayerController.h"
@@ -233,7 +236,7 @@ bool UFocusComponent::CanFocusTarget(AActor* Target) const
 		&& !GetInvalidReason(Character).IsSet() && HasSight(*Character);
 }
 
-AWcCharacter* UFocusComponent::FindTarget(TOptional<EFocusSwitchDirection> Switch) const
+AWcCharacter* UFocusComponent::FindTarget(TOptional<FVector2D> SwitchDirection) const
 {
 	const auto* OwnerCharacter = Cast<AWcCharacter>(GetOwner());
 	const float Radius = FMath::Min(FocusConfig.SearchRadius, FocusConfig.MaxFocusDistance);
@@ -244,7 +247,8 @@ AWcCharacter* UFocusComponent::FindTarget(TOptional<EFocusSwitchDirection> Switc
 
 	FVector Eye;
 	FRotator Rotation;
-	if (const auto* PC = Cast<APlayerController>(OwnerCharacter->GetController()))
+	const auto* PC = Cast<APlayerController>(OwnerCharacter->GetController());
+	if (PC)
 	{
 		PC->GetPlayerViewPoint(Eye, Rotation);
 	}
@@ -254,10 +258,36 @@ AWcCharacter* UFocusComponent::FindTarget(TOptional<EFocusSwitchDirection> Switc
 		Rotation = OwnerCharacter->GetActorRotation();
 	}
 
-	// 用视图空间的横向和高度分量除以深度，得到相对屏幕位置，无需依赖实际视口。
-	const FVector Current = Switch ? Rotation.UnrotateVector(GetFocusLocation() - Eye) : FVector::ZeroVector;
-	const FVector2D Center = Current.X > UE_SMALL_NUMBER
-		? FVector2D(Current.Y, Current.Z) / Current.X : FVector2D::ZeroVector;
+	// 一次切锁只取一次投影矩阵。两个轴使用同一尺度，避免宽屏拉偏斜向输入。
+	const auto* Local = PC ? PC->GetLocalPlayer() : nullptr;
+	FSceneViewProjectionData Projection;
+	FMatrix ViewProjection = FMatrix::Identity;
+	FVector2D Origin;
+	double ScreenWidth = 2.;
+	const auto Project = [&](const FVector& Point, FVector2D& Out)
+	{
+		if (Local)
+		{
+			return FSceneView::ProjectWorldToScreen(Point, Projection.GetConstrainedViewRect(), ViewProjection, Out);
+		}
+		// 无本地视口的独立逻辑测试使用相机平面，保持相同的轴向与透视关系。
+		const FVector View = Rotation.UnrotateVector(Point - Eye);
+		if (View.X <= UE_SMALL_NUMBER) return false;
+		Out = FVector2D(View.Y, -View.Z) / View.X;
+		return true;
+	};
+	if (SwitchDirection)
+	{
+		if (Local)
+		{
+			if (!Local->ViewportClient || !Local->ViewportClient->Viewport ||
+				!Local->GetProjectionData(Local->ViewportClient->Viewport, Projection)) return nullptr;
+			ViewProjection = Projection.ComputeViewProjectionMatrix();
+			ScreenWidth = Projection.GetConstrainedViewRect().Width();
+		}
+		if (ScreenWidth <= 0. || !Project(GetFocusLocation(), Origin)) return nullptr;
+	}
+	const double SwitchDot = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(FocusConfig.SwitchHalfAngle, 1.f, 90.f)));
 	const double MinDot = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(FocusConfig.SearchHalfAngle, 0.f, 89.f)));
 	TArray<FOverlapResult> Hits;
 	GetWorld()->OverlapMultiByObjectType(Hits, OwnerCharacter->GetActorLocation(), FQuat::Identity,
@@ -280,24 +310,33 @@ AWcCharacter* UFocusComponent::FindTarget(TOptional<EFocusSwitchDirection> Switc
 		{
 			continue;
 		}
-		const FVector View = Rotation.UnrotateVector(ResolveAnchor(*Candidate).Location() - Eye);
-		const double Dot = View.GetSafeNormal().X;
-		if (View.X <= UE_SMALL_NUMBER || Dot < MinDot)
+		const FVector Point = ResolveAnchor(*Candidate).Location();
+		double Score;
+		if (SwitchDirection)
 		{
-			continue;
-		}
-
-		double Score = FocusConfig.AngleWeight * Dot + FocusConfig.DistanceWeight * (1. - Distance / Radius);
-		// 首次锁定按视角和距离评分，换目标时优先寻找指定一侧离当前锁定点最近的目标。
-		if (Switch)
-		{
-			const FVector2D Offset = FVector2D(View.Y, View.Z) / View.X - Center;
-			const double Side = *Switch == EFocusSwitchDirection::Right ? Offset.X : -Offset.X;
-			if (Side <= UE_SMALL_NUMBER)
+			FVector2D ScreenPoint;
+			if (!Project(Point, ScreenPoint)) continue;
+			// 当前锁定点暂时越出画面时仍可作为起点，新目标必须在可见画面内。
+			if (Local)
 			{
-				continue;
+				const FIntRect& Rect = Projection.GetConstrainedViewRect();
+				if (ScreenPoint.X < Rect.Min.X || ScreenPoint.X >= Rect.Max.X ||
+					ScreenPoint.Y < Rect.Min.Y || ScreenPoint.Y >= Rect.Max.Y) continue;
 			}
-			Score = -Offset.Size() - 0.1 * Distance / Radius;
+			const FVector2D Offset = ScreenPoint - Origin;
+			const double Length = Offset.Size();
+			if (Length <= UE_SMALL_NUMBER) continue;
+			const double Alignment = FVector2D::DotProduct(Offset / Length, *SwitchDirection);
+			if (Alignment <= 0. || Alignment < SwitchDot) continue;
+			// 优先匹配输入方向，方向接近时优先切到相邻锁定点。
+			Score = Alignment - 0.5 * Length / ScreenWidth;
+		}
+		else
+		{
+			const FVector View = Rotation.UnrotateVector(Point - Eye);
+			const double Dot = View.GetSafeNormal().X;
+			if (View.X <= UE_SMALL_NUMBER || Dot < MinDot) continue;
+			Score = FocusConfig.AngleWeight * Dot + FocusConfig.DistanceWeight * (1. - Distance / Radius);
 		}
 		if (Score > BestScore && HasSight(*Candidate))
 		{
@@ -349,11 +388,17 @@ bool UFocusComponent::SetFocusTarget(AActor* Target)
 
 bool UFocusComponent::SwitchFocusTarget(EFocusSwitchDirection Direction)
 {
-	if (!IsFocusing() || GetWorld()->GetTimeSeconds() < NextSwitchTime)
+	return SwitchFocusByDirection(FVector2D(Direction == EFocusSwitchDirection::Right ? 1. : -1., 0.));
+}
+
+bool UFocusComponent::SwitchFocusByDirection(FVector2D ScreenDirection)
+{
+	if (!IsFocusing() || ScreenDirection.ContainsNaN() || !ScreenDirection.Normalize()
+		|| GetWorld()->GetTimeSeconds() < NextSwitchTime)
 	{
 		return false;
 	}
-	if (auto* Target = FindTarget(Direction))
+	if (auto* Target = FindTarget(ScreenDirection))
 	{
 		NextSwitchTime = GetWorld()->GetTimeSeconds() + FocusConfig.SwitchCooldown;
 		ChangeTarget(*Target);

@@ -65,7 +65,8 @@ void AWcPlayerCharacter::HandlePlayerInput(const FInputActionValue& Value, FGame
 	static const auto MoveTag = FGameplayTag::RequestGameplayTag(TEXT("Input.Move"));
 	static const auto LookTag = FGameplayTag::RequestGameplayTag(TEXT("Input.Look"));
 	static const auto FocusTag = FGameplayTag::RequestGameplayTag(TEXT("Input.Focus"));
-
+	static const auto SprintTag = FGameplayTag::RequestGameplayTag(TEXT("Input.Sprint"));
+	static const auto WalkTag = FGameplayTag::RequestGameplayTag(TEXT("Input.Walk"));
 	// IA_Focus 使用 Pressed 触发器。同一次按下只处理 Triggered。
 	if (InputTag == FocusTag)
 	{
@@ -75,7 +76,28 @@ void AWcPlayerCharacter::HandlePlayerInput(const FInputActionValue& Value, FGame
 		}
 		return;
 	}
-
+	if (InputTag == SprintTag)
+	{
+		if (Event == ETriggerEvent::Triggered)
+		{
+			bWantsToSprint = !bWantsToSprint;
+			if (bWantsToSprint)
+			{
+				bWantsToWalk = false;
+			}
+		}
+	}
+	if (InputTag == WalkTag)
+	{
+		if (Event == ETriggerEvent::Triggered)
+		{
+			bWantsToWalk = !bWantsToWalk;
+			if (bWantsToWalk)
+			{
+				bWantsToSprint = false;
+			}
+		}
+	}
 	if (InputTag == MoveTag)
 	{
 		if (Event == ETriggerEvent::Triggered && Value.GetValueType() == EInputActionValueType::Axis2D)
@@ -128,7 +150,7 @@ void AWcPlayerCharacter::Look(const FVector2D& Axis, bool bGamepad)
 void AWcPlayerCharacter::ResetSwitchInput(AActor* Target)
 {
 	// 新一次锁定不继承上次滑动或拨杆状态，切换目标时保留防连切状态。
-	MouseTravel = 0.;
+	MouseTravel = FVector2D::ZeroVector;
 	bMouseSwitched = bStickSwitched = false;
 }
 
@@ -138,34 +160,34 @@ void AWcPlayerCharacter::HandleSwitchInput(const FVector2D& Axis, bool bStick, E
 	if (Event == ETriggerEvent::Completed || Event == ETriggerEvent::Canceled)
 	{
 		bConsumed = false;
-		if (!bStick) MouseTravel = 0.;
+		if (!bStick) MouseTravel = FVector2D::ZeroVector;
 		return;
 	}
 
-	const double X = FMath::Abs(Axis.X);
-	if (bStick && X < FocusComponent->StickSwitchThreshold * 0.35)
-	{
-		// 摇杆横轴回中即可再次切换，纵轴无需同时归零。
-		bConsumed = false;
-	}
-	if (bConsumed || X <= FMath::Abs(Axis.Y)) return;
-
+	// 项目 Look 映射已与屏幕坐标一致，右为正 X，下为正 Y。
+	FVector2D Direction = Axis;
 	if (bStick)
 	{
-		if (X < FocusComponent->StickSwitchThreshold) return;
+		const double Magnitude = Axis.Size();
+		const double Threshold = FocusComponent->StickSwitchThreshold;
+		// 整根摇杆回中后才允许再次切换，避免绕圈时横轴过零触发连切。
+		if (Magnitude < Threshold * 0.35) bConsumed = false;
+		if (bConsumed || Magnitude < Threshold) return;
 	}
 	else
 	{
-		// 累计短时间内同向的鼠标增量，避免高帧率时单帧位移过小。
+		if (bConsumed || Axis.IsNearlyZero()) return;
+		// 累计短时间内的二维净位移，反向移动时重新开始一次手势。
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (Now - MouseGestureStart > 0.15 || MouseTravel * Axis.X <= 0.)
+		if (Now - MouseGestureStart > 0.15 || MouseTravel.IsNearlyZero() || FVector2D::DotProduct(MouseTravel, Axis) < 0.)
 		{
 			MouseGestureStart = Now;
-			MouseTravel = 0.;
+			MouseTravel = FVector2D::ZeroVector;
 		}
-		MouseTravel += Axis.X;
-		if (FMath::Abs(MouseTravel) < FocusComponent->MouseSwitchThreshold) return;
+		MouseTravel += Axis;
+		if (MouseTravel.Size() < FocusComponent->MouseSwitchThreshold) return;
+		Direction = MouseTravel;
 	}
 	bConsumed = true;
-	FocusComponent->SwitchFocusTarget(Axis.X > 0. ? EFocusSwitchDirection::Right : EFocusSwitchDirection::Left);
+	FocusComponent->SwitchFocusByDirection(Direction);
 }

@@ -48,7 +48,11 @@ struct GAMEANIMATIONSAMPLE_API FFocusConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="检测间隔", ClampMin="0.01", Units="s"))
 	float CheckInterval = 0.1f;
 
-	/** 左右切换成功后的冷却时长（秒）。 */
+	/** 从当前锁定点沿输入方向搜索，半角越小，方向要求越严格。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="切换方向半角", ClampMin="1", ClampMax="90", Units="deg"))
+	float SwitchHalfAngle = 55.f;
+
+	/** 任意方向切换成功后的冷却时长（秒）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="切换目标冷却时间", ClampMin="0", Units="s"))
 	float SwitchCooldown = 0.25f;
 
