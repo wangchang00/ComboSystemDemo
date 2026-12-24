@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>近战选敌 · 平面试算</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:24px;max-width:1080px;background:#f6f5f0;color:#172f39;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+h1{font-size:26px;margin:0}p{margin:6px 0 16px}small,footer{color:#52676c}
+main{display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+section,aside{background:white;border:1px solid #dbdfdd;border-radius:14px;padding:18px;min-width:0}
+svg{width:100%;display:block;background:#122d38;border-radius:9px}
+button,select{font:inherit;color:inherit;border:1px solid #bccbc9;border-radius:6px;background:white;padding:5px 9px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#16594f;color:white}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 0}
+input[type=range]{flex:1;min-width:50px;accent-color:#117666}
+output{min-width:64px;text-align:right;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 2px;border-bottom:1px solid #dcdedc}
+th:first-child,td:first-child{text-align:left}
+.result{margin:14px 0;background:#eff6f4;border-left:4px solid #117666;padding:10px 14px}
+strong{color:#03614f}footer{margin:14px 0;font-size:13px}
+@media(max-width:800px){main{grid-template-columns:1fr}body{padding:12px}section,aside{padding:12px}}
+</style>
+<h1>近战选敌 · 平面试算</h1>
+<p>比较按下锁定时选中谁，以及自由攻击起手时该朝哪边转。玩家朝上，右侧为正角。</p>
+<nav id="cases"></nav>
+<main>
+<section>
+<svg viewBox="-420 -680 840 1080" role="img" aria-label="俯视图，黄色圈为首锁，青色圈为攻击辅助，虚线为意图方向" id="field"></svg>
+<small>黄圈为当前首锁，青圈为拟议的自由攻击目标。虚线表示出刀意图，圆弧为 3 米辅助范围。两种操作分别计算。</small>
+</section>
+<aside>
+<label>镜头后移<input id="eye" type="range" min="0" max="350" step="5"><output id="eyeValue"></output></label>
+<label>移动意图<select id="intent"><option value="off">无输入 · 沿角色前方</option><option value="on">按输入方向</option></select></label>
+<label>输入角度<input id="yaw" type="range" min="-180" max="180" step="5"><output id="yawValue"></output></label>
+<label>转向窗口<select id="move"><option value="0.1898">轻击 1 · 190 ms</option><option value="0.1214">轻击 2 · 121 ms</option><option value="0.0862">重击 1 · 86 ms</option></select></label>
+<hr style="border:1px solid #edf0ef">
+<label>调整敌人<select id="pick"><option>A</option><option>B</option><option>C</option></select></label>
+<label>距玩家<input id="dist" type="range" min="100" max="600" step="5"><output id="distValue"></output></label>
+<label>方位角<input id="az" type="range" min="-180" max="180" step="5"><output id="azValue"></output></label>
+<label>该敌人被墙遮挡<input type="checkbox" id="blocked"></label>
+<table><thead><tr><th>敌人</th><th>距离</th><th>镜头偏角</th><th>首锁分</th><th>辅助分</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="result" aria-live="polite" id="result"></div>
+<small id="reason"></small>
+</aside>
+</main>
+<footer>离线几何试算，单位 cm。镜头水平且与玩家同向，忽略高度、胶囊和骨骼差异。假定正常播放速度，所有敌人存活。首锁按项目默认配置，攻击辅助使用调研方案的试验参数。窗口角度仅为连续时间上限，实际由帧率、播放速率与根运动决定。分数相同按 A、B、C 排列。</footer>
+<script>
+const $=id=>document.getElementById(id), rad=Math.PI/180;
+const presets=[
+  ['近敌与远敌',0,null,[[600,0],[200,55],[350,-45]]],
+  ['第三人称视角',300,null,[[600,0],[200,55],[350,-45]]],
+  ['向左出刀',250,-40,[[270,0],[190,35],[235,-45]]],
+  ['墙后近敌',250,null,[[180,0,true],[250,35],[340,-50]]],
+  ['背后输入',250,160,[[360,-35],[230,160],[420,30]]]
+];
+let enemies;
+function selectEnemy(){
+  const e=enemies[$('pick').selectedIndex];
+  $('dist').value=e.d; $('az').value=e.a; $('blocked').checked=e.block;
+}
+function reset(i){
+  const [,eye,input,group]=presets[i];
+  enemies=group.map(([d,a,block=false],j)=>({id:'ABC'[j],d,a,block}));
+  $('eye').value=eye; $('intent').value=input===null?'off':'on'; $('yaw').value=input??0;
+  $('pick').value='B'; $('move').selectedIndex=0;
+  [...$('cases').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+  selectEnemy(); render();
+}
+function render(){
+  const back=+$('eye').value, active=$('intent').value==='on', yaw=active?+$('yaw').value:0;
+  const budget=720*+$('move').value;
+  $('yaw').disabled=!active;
+  for(const key of ['eye','yaw','dist','az']) $(key+'Value').value=key==='yaw'&&!active?'—':$(key).value+(['yaw','az'].includes(key)?'°':' cm');
+  const tests=enemies.map(e=>{
+    const {a,d,block}=e, x=d*Math.sin(a*rad), y=-d*Math.cos(a*rad);
+    const angle=Math.atan2(Math.abs(x),back-y)/rad;
+    const err=Math.abs((a-yaw+540)%360-180);
+    const lock=block||back-y<=1e-6||angle>60+1e-8?null:.7*Math.cos(angle*rad)+.3*(1-d/1500);
+    const why=block?'遮挡':d>300?'超距':err>60?'偏离意图':Math.abs(a)>budget?'转角不足':'';
+    const assist=why?null:.6*Math.cos(err*rad)+.4*(1-d/300);
+    return {...e,x,y,angle,lock,assist,why};
+  });
+  const best=k=>tests.filter(t=>t[k]!==null).sort((a,b)=>b[k]-a[k])[0];
+  const hard=best('lock'), soft=best('assist');
+  const fmt=n=>n===null?'—':n.toFixed(3);
+  $('rows').innerHTML=tests.map(t=>`<tr><td>${t.id}</td><td>${t.d}</td><td>${t.angle.toFixed(1)}°</td><td>${fmt(t.lock)}</td><td>${t.why||fmt(t.assist)}</td></tr>`).join('');
+  $('result').innerHTML=`当前首锁 <strong>${hard?.id??'无'}</strong><br>当前自由攻击　${active?'朝输入 '+yaw+'° 转向':'沿用动画根运动'}<br>提议自由攻击　<strong>${soft?soft.id+' · '+soft.a+'°':'保留当前行为'}</strong>`;
+  $('reason').textContent='本段最多可转约 '+budget.toFixed(1)+'°。辅助只调整偏航，不移动玩家，不接管镜头。首锁分空白表示在镜头后方、超出 60° 或被遮挡。';
+  const r=back+800;
+  const ring=(x,y,r,c)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${c}" stroke-width="4"/>`;
+  const label=(x,y,s,c)=>`<text x="${x}" y="${y}" font-size="25" text-anchor="middle" fill="${c}">${s}</text>`;
+  const gold='#ffcc76', mint='#61ecd1';
+  const extent=Math.max(515,...tests.map(t=>Math.abs(t.x)+55));
+  const scale=Math.min(420/extent,490/Math.max(500,...tests.map(t=>t.y+55)));
+  $('field').innerHTML=`<g transform="translate(0 -120) scale(${scale})">
+    <path d="M0 ${back} l${-r*1.732} ${-r} h${r*3.464} Z" fill="#203d46" stroke="#967d53" stroke-width="2"/>
+    ${[100,200,300,400,500,600].map(d=>ring(0,0,d,d===300?'#39766f':'#2b4b54')).join('')}
+    <path d="M0 -900V850 M-670 0H670" stroke="#557078" stroke-width="2"/>
+    <g transform="rotate(${yaw})"><path d="M0 0 L-259.81 -150 A300 300 0 0 1 259.81 -150Z" fill="#53dfbd22"/>
+    <path d="M0 0V-315" stroke="${mint}" stroke-width="4" stroke-dasharray="9 10"/></g>
+    <path d="M-17 16 L0 -23 L17 16 L0 10Z" fill="white"/>
+    ${back>0?ring(0,back,11,gold):''}${label(0,back+48,back?'镜头':'玩家与镜头','#ffd691')}
+    ${tests.map(t=>`${hard===t?ring(t.x,t.y,39,gold):''}${soft===t?ring(t.x,t.y,30,mint):''}
+      <circle cx="${t.x}" cy="${t.y}" r="22" fill="${t.block?'#718389':'#ff967f'}"/>${label(t.x,t.y+9,t.id,'#102634')}`).join('')}
+  </g>`;
+}
+presets.forEach(([name],i)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>reset(i);$('cases').append(b)});
+document.querySelector('aside').oninput=ev=>{
+  if(ev.target.id==='pick') selectEnemy();
+  else Object.assign(enemies[$('pick').selectedIndex],{d:+$('dist').value,a:+$('az').value,block:$('blocked').checked});
+  for(const b of $('cases').children)b.setAttribute('aria-pressed',false);
+  render();
+};
+reset(0);
+</script>
+</html>

@@ -1,4 +1,5 @@
 #include "HitSystemPanel.h"
+#include "FocusFramingDebug.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -349,6 +350,7 @@ namespace
 				ImGui::SameLine();
 				const bool bRight = ImGui::Button("向右切换");
 				ImGui::EndDisabled();
+				FocusFramingDebug::DrawControls(*Focus);
 				if (bToggle)
 				{
 					Focus->ToggleFocus();

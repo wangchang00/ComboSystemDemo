@@ -1,4 +1,5 @@
 #include "ImGuiDebugConsoleWindow.h"
+#include "FocusFramingDebug.h"
 #include "HitSystemPanel.h"
 
 #include "Editor.h"
@@ -335,6 +336,10 @@ namespace
 		ImGui::End();
 
 		bDebugConsoleVisible = bOpen;
+		if (!bOpen)
+		{
+			FocusFramingDebug::Clear();
+		}
 	}
 }
 
@@ -359,6 +364,7 @@ void OpenProjectImGuiDebugConsole()
 
 void CloseProjectImGuiDebugConsole()
 {
+	FocusFramingDebug::Clear();
 	bDebugConsoleVisible = false;
 	if (DebugConsoleDrawHandle.IsValid())
 	{

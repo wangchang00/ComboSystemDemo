@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>锁定相机 · 构图与转向对照</title>
+<style>
+*{box-sizing:border-box}body{margin:24px auto;padding:0 18px;max-width:1140px;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;background:#f4f4ef;color:#183339}
+h1,h2,p{margin:0 0 9px}h1{font-size:25px}h2{font-size:17px}small,footer{color:#51686b}button{font:inherit;background:#fff;color:inherit;border:1px solid #aabcb9;padding:5px 12px;border-radius:6px;cursor:pointer}button:hover{background:#ddf4eb}
+nav,.controls,.pair{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+section{background:white;padding:14px;border-radius:12px;border:1px solid #d9dfdb;min-width:0}
+.pair section{flex:1 1 380px}label{display:flex;align-items:center;gap:8px;flex:1 1 230px}input{flex:1;min-width:55px;accent-color:#086961}output{min-width:62px;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;border-radius:6px;margin:8px 0}footer{font-size:13px;margin:14px 0}b{color:#086961}#turn{font-variant-numeric:tabular-nums}a{color:#116861}
+</style>
+<h1>锁定相机 · 双人左右构图</h1>
+<p>青色为主角，金色为敌人。圆点表示角色原点，竖杆表示身高。左右画面共享同一组角色位置。</p>
+<nav id="cases"></nav>
+<section class="controls">
+<label>水平间距<input id="d" type="range" min="100" max="1200" step="10"><output></output></label>
+<label>敌人高差<input id="z" type="range" min="-180" max="300" step="10"><output></output></label>
+<label>试验臂长<input id="arm" type="range" min="225" max="420" step="5"><output></output></label>
+<label>期望间隔<input id="gap" type="range" min="8" max="30"><output></output></label>
+<label style="flex:0 0 auto"><input type="checkbox" id="mirror" style="min-width:0">镜像试验</label>
+</section>
+<div class="pair">
+<section><h2>旧蓝图预设 · 锁定后靠近</h2><div id="old"></div></section>
+<section><h2>动态构图 · 两人分居中线两侧</h2><div id="trial"></div></section>
+</div>
+<section>
+<h2>突然换向时，第一帧转多少？</h2>
+<div class="controls">
+<label>方向突变<input id="angle" type="range" min="10" max="180" step="5"><output></output></label>
+<label>试验限速<input id="rate" type="range" min="180" max="900" step="30"><output></output></label>
+<label>经过时间<input id="ms" type="range" min="0" max="1000" step="50"><output></output></label>
+</div>
+<div id="turn"></div>
+<small>独立模拟 60 fps 下的水平旋转，目标方位瞬间变化后保持静止。两组都用当前指数跟随速度 10，试验组额外限制每帧最大转角。此处不包含穿身保护等待时间。</small>
+</section>
+<footer>以 16∶9、水平视场角 90°、身高 180 cm 试算。相机臂原点高于角色原点 20 cm，末端局部上移 20 cm。忽略碰撞、位移滞后和动画挂点。试验组以两人的屏幕横向中点 49% 和期望间隔反求绕转与侧偏，镜像时中点为 51%。敌人纵向参考位置为画高 36%。绕转上限 48°，贴身时允许缩小间隔，俯仰限制为 −32° 到 +25°。参数来自项目设计假设，未测得原作内部参数。</footer>
+<script>
+const R=Math.PI/180, clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+function project(rig,d,z){
+  const {arm,side,pitch,orbit}=rig;
+  const p=pitch*R, a=orbit*R, forward=d*Math.cos(a), h=z-20;
+  const depth=arm+forward*Math.cos(p)+h*Math.sin(p);
+  const y=d*Math.sin(a)-side, up=h*Math.cos(p)-forward*Math.sin(p)-20;
+  return {x:0.5+0.5*y/depth,y:0.5-8/9*up/depth,depth};
+}
+function solve(d,z,trial,arm=330,gap=14,mirror=false){
+  const rig={arm:trial?arm:225,side:45,pitch:clamp(Math.atan2(z,d)/R-10,-45,30),orbit:0};
+  if(!trial)return rig;
+  // 在每个候选角度下，先由两点透视深度解出所需的横移。
+  const desired=gap/100;
+  function centerPair(){
+    const dp=project(rig,0,0).depth, dt=project(rig,d,z).depth;
+    rig.side=(d*Math.sin(rig.orbit*R)/dt+0.04)/(1/dp+1/dt);
+  }
+  function fit(key,lo,hi,value,goal){
+    for(let j=0;j<18;j++){
+      rig[key]=(lo+hi)/2;
+      centerPair();
+      if(value()<goal)lo=rig[key];else hi=rig[key];
+    }
+  }
+  for(let i=0;i<6;i++){
+    fit('pitch',-32,25,()=>project(rig,d,z).y,.36);
+    fit('orbit',0,48,()=>project(rig,d,z).x-project(rig,0,0).x,desired);
+  }
+  if(mirror){rig.orbit*=-1;rig.side*=-1}
+  return rig;
+}
+function turn(angle,limit,time){
+  let a=angle;
+  for(let frame=0;frame<Math.round(time*60);frame++)a-=Math.min(a*(1-Math.exp(-10/60)),limit/60);
+  return angle-a;
+}
+const $=id=>document.getElementById(id), val=id=>+$(id).value, pct=x=>(100*x).toFixed(1)+'%';
+function view(key,rig,d,z){
+  const projectAt=(dist,height)=>project(rig,dist,height);
+  const player=projectAt(0,0),target=projectAt(d,z);
+  const dot=(dist,height,color)=>{
+    const a=projectAt(dist,height+90), b=projectAt(dist,height-90),m=projectAt(dist,height);
+    const w=Math.max(6,600*24/m.depth);
+    return `<path d="M${a.x*600} ${a.y*337.5} L${b.x*600} ${b.y*337.5}" stroke="${color}" opacity=".42" stroke-width="${w}"/>
+    <circle cx="${m.x*600}" cy="${m.y*337.5}" r="6" fill="${color}" stroke="#122b30" stroke-width="2"/>`;
+  };
+  const center=(player.x+target.x)/2, separate=(player.x-.5)*(target.x-.5)<0;
+  const left=Math.min(player.x,target.x)*600, right=Math.max(player.x,target.x)*600;
+  const coords=v=>pct(v.x)+' / '+pct(v.y);
+  $(key).innerHTML=`臂长 ${rig.arm} cm　侧偏 ${rig.side.toFixed(1)} cm　俯仰 ${rig.pitch.toFixed(1)}°　绕转 ${rig.orbit.toFixed(1)}°
+  <svg viewBox="0 0 600 337.5" role="img" aria-label="静态屏幕投影" style="background:#112b35">
+    <path d="M300 0V338 M0 168.75H600" stroke="#65838a" stroke-dasharray="5 4"/>
+    <path d="M200 0V338 M400 0V338 M0 112.5H600 M0 225H600" stroke="#264751"/>
+    <path d="M${left} 34V53 M${left} 44 H${right} M${right} 34V53" stroke="white" stroke-width="1.5"/>
+    <circle cx="${center*600}" cy="44" r="4" fill="white"/>
+    <text x="300" y="26" text-anchor="middle" fill="white" font-size="17">间隔 ${pct(Math.abs(target.x-player.x))}</text>
+    ${dot(d,z,'#ffcb72')}${dot(0,0,'#53e5c6')}
+
+  </svg>
+  主角 X / Y　${coords(player)}<br>敌人 X / Y　${coords(target)}<br><b>横向中点　${pct(center)}　${separate?(player.x<target.x?"主角左 · 敌人右":"敌人左 · 主角右"):"同侧或重合"}</b>`;
+}
+function update(){
+  const d=val('d'),z=val('z'),a=val('angle'),v=val('rate'),t=val('ms');
+  for(const el of document.querySelectorAll('input[type=range]'))el.nextElementSibling.value=el.value+({gap:'%',angle:'°',rate:'°/s',ms:' ms'}[el.id]||' cm');
+  view('old',solve(d,z,false),d,z);
+  view('trial',solve(d,z,true,val('arm'),val('gap'),$('mirror').checked),d,z);
+  const rot=(speed,time)=>turn(a,speed,time).toFixed(1)+'°';
+  $('turn').innerHTML=`首帧　不限速 ${rot(Infinity,1/60)}　限速 <b>${rot(v,1/60)}</b><br>${t} ms 累计　不限速 ${rot(Infinity,t/1000)}　限速 <b>${rot(v,t/1000)}</b>`;
+}
+for(const [title,d,z,a] of [['中距对峙',400,0,90],['贴身',120,0,90],['拉远',800,0,45],['敌人跃起',250,200,60],['穿身后反向',150,0,180]]){
+  const button=document.createElement('button');button.textContent=title;
+  button.onclick=()=>{$('mirror').checked=false;for(const [k,n] of Object.entries({d,z,arm:330,gap:14,angle:a,rate:420,ms:200}))$(k).value=n;update()};
+  $('cases').append(button);
+}
+document.addEventListener('input',update);$('cases').firstChild.click();
+</script>
+</html>

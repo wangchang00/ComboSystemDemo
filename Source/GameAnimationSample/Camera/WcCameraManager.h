@@ -14,6 +14,9 @@ public:
 
 	virtual void ProcessViewRotation(float DeltaTime, FRotator& OutViewRotation, FRotator& OutDeltaRot) override;
 
+protected:
+	virtual void UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime) override;
+
 private:
 	/** 每个相机管理器持有独立的锁定相机逻辑对象。 */
 	UPROPERTY()

@@ -17,6 +17,22 @@ void AWcCameraManager::ProcessViewRotation(float DeltaTime, FRotator& OutViewRot
 	{
 		FocusCameraModify->UpdateControlRotation(*Player, DeltaTime, OutViewRotation, OutDeltaRot);
 	}
+	else
+	{
+		FocusCameraModify->ResetFraming();
+	}
 	// 由引擎统一叠加剩余输入并应用视角限制。
 	Super::ProcessViewRotation(DeltaTime, OutViewRotation, OutDeltaRot);
+}
+
+void AWcCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
+{
+	// 先读蓝图本帧的基础机位，再做构图。震屏、后处理和视点混合仍由引擎执行。
+	Super::UpdateViewTargetInternal(OutVT, DeltaTime);
+	const auto* PC = GetOwningPlayerController();
+	const auto* Player = Cast<AWcPlayerCharacter>(OutVT.Target);
+	if (IsValid(PC) && IsValid(Player) && PC->GetPawn() == Player)
+	{
+		FocusCameraModify->UpdateFraming(*Player, DeltaTime, OutVT.POV);
+	}
 }
