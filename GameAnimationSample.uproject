@@ -24,6 +24,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "Niagara",
+			"Enabled": true
+		},
+		{
 			"Name": "ImGui",
 			"Enabled": true
 		},

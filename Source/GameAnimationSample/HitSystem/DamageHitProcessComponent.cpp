@@ -5,10 +5,16 @@
 #include "PlayMontageCallbackProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "GameAnimationSample/Data/DataTableManager.h"
 #include "GameAnimationSample/Character/WcCharacter.h"
 #include "GameAnimationSample/Data/CharacterAnimationConfig.h"
 #include "GameAnimationSample/Debug/HitObservation.h"
+#include "GameAnimationSample/SFX/CharacterSFXComponent.h"
+#include "GameAnimationSample/VFX/CharacterVFXComponent.h"
+#include "GameAnimationSample/TimeDilation/WcTimeDilationSubsystem.h"
+#include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
 
 UDamageHitProcessComponent::UDamageHitProcessComponent()
 {
@@ -57,6 +63,8 @@ UDamageHitProcessComponent::FResolution UDamageHitProcessComponent::ResolveHit(A
 		return { EHitOutcome::InvalidTarget };
 	}
 
+	// PrepareHit can modify the context. Keep the ID of the row actually resolved.
+	const FName ResolvedEffectId = Context.HitEffectId;
 	FHitEffectTableRow Effect;
 	if (!ResolveHitEffect(Context, Effect))
 	{
@@ -79,6 +87,15 @@ UDamageHitProcessComponent::FResolution UDamageHitProcessComponent::ResolveHit(A
 	const FVector PushDirection = IsValid(Context.Attacker)
 		? Target->GetActorLocation() - Context.Attacker->GetActorLocation()
 		: FVector::ZeroVector;
+
+	// Accepted contacts also include fully absorbed and lethal hits.
+	ApplyHitTimeDilation(Effect, Context.Attacker);
+
+	if (Effect.HasHitEffects())
+	{
+		const FVector Normal = Context.Hit.ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER, (-PushDirection).GetSafeNormal());
+		MulticastPlayHitEffects(ResolvedEffectId, Context.Hit.ImpactPoint, Normal);
+	}
 
 	OnHitReaction.Broadcast(Context);
 	const float Applied = IsValid(Target) && IsValid(Calculator) ? Calculator->ResolveDamage(Context) : 0.f;
@@ -109,6 +126,26 @@ bool UDamageHitProcessComponent::ResolveHitEffect(FDamageHitContext& Context, FH
 	Context.BaseDamage = Effect.Damage;
 	Context.Impact = Effect.Impact;
 	return true;
+}
+
+void UDamageHitProcessComponent::ApplyHitTimeDilation(const FHitEffectTableRow& Effect, AActor* Attacker) const
+{
+	if (Effect.HitTimeDilations.IsEmpty())
+	{
+		return;
+	}
+
+	auto* System = UWorld::GetSubsystem<UWcTimeDilationSubsystem>(GetWorld());
+	if (!System)
+	{
+		return;
+	}
+
+	AActor* Target = GetOwner();
+	for (const FHitTimeDilationEntry& Entry : Effect.HitTimeDilations)
+	{
+		Entry.Apply(*System, Attacker, Target);
+	}
 }
 
 void UDamageHitProcessComponent::ApplyBackForce(const FHitEffectTableRow& Effect, const FVector& Direction)
@@ -149,6 +186,53 @@ EHitReactionDirection UDamageHitProcessComponent::GetHitDirection(const FDamageH
 		return Local.X >= 0.f ? EHitReactionDirection::Front : EHitReactionDirection::Back;
 	}
 	return Local.Y >= 0.f ? EHitReactionDirection::Right : EHitReactionDirection::Left;
+}
+
+void UDamageHitProcessComponent::MulticastPlayHitEffects_Implementation(FName HitEffectId,
+	FVector_NetQuantize10 ImpactPoint, FVector_NetQuantizeNormal ImpactNormal)
+{
+	if (GetNetMode() == NM_DedicatedServer || !IsValid(GetOwner()))
+	{
+		return;
+	}
+
+	UGameInstance* Instance = GetOwner()->GetGameInstance();
+	auto* Tables = Instance ? Instance->GetSubsystem<UDataTableManager>() : nullptr;
+	const auto* Row = Tables ? Tables->FindRow<FHitEffectTableRow>(EGameTable::HitEffect, HitEffectId) : nullptr;
+	if (!Row)
+	{
+		return;
+	}
+
+	PlayHitEffects(*Row, FTransform(ImpactNormal.Rotation(), ImpactPoint));
+}
+
+void UDamageHitProcessComponent::PlayHitEffects(const FHitEffectTableRow& Effect, const FTransform& ImpactTransform) const
+{
+	const AWcCharacter* Character = Cast<AWcCharacter>(GetOwner());
+	if (!IsValid(Character)) return;
+
+	if (IsValid(Character->VFXComponent))
+	{
+		for (const FHitVFXEntry& Entry : Effect.HitVFXs)
+		{
+			if (IsValid(Entry.System))
+			{
+				Character->VFXComponent->PlayEffectAtLocation(Entry.System,
+					Entry.RelativeTransform * ImpactTransform, NAME_None, Entry.Duration);
+			}
+		}
+	}
+
+	if (IsValid(Character->SFXComponent))
+	{
+		for (const FHitSFXEntry& Entry : Effect.HitSFXs)
+		{
+			if (!Entry.CanPlay()) continue;
+			Character->SFXComponent->PlaySoundAtLocation(Entry.Sound, Entry.RelativeTransform * ImpactTransform,
+				NAME_None, Entry.Duration, Entry.VolumeMultiplier, Entry.PitchMultiplier);
+		}
+	}
 }
 
 void UDamageHitProcessComponent::MulticastPlayHitReaction_Implementation(EHitReactionDirection Direction, EHitImpact Impact)

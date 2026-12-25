@@ -60,6 +60,8 @@ struct GAMEANIMATIONSAMPLE_API FFocusFramingConfig
 	/** 沿用弹簧臂碰撞通道。0 使用弹簧臂自身的探测半径。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Focus", meta=(DisplayName="构图碰撞半径", ClampMin="0", Units="cm"))
 	float ProbeRadius = 12.f;
+
+	bool HasDifferentComposition(const FFocusFramingConfig& Other) const;
 };
 
 /** 敌人死区和软区按画幅比例配置，运行时换算成虚拟目标周围的世界空间圆柱。 */
@@ -118,6 +120,11 @@ struct GAMEANIMATIONSAMPLE_API FFocusFollowConfig
 		const FVector2D Dead = DeadExtent();
 		return {FMath::Clamp(double(SoftX), Dead.X, 0.5), FMath::Clamp(double(SoftY), Dead.Y, 0.5)};
 	}
+
+	static double FollowAlpha(float Speed, float DeltaTime);
+	FVector FilterTargetDelta(const FVector& Delta, FVector& Velocity, double& Response,
+		double Dead, double Soft, float Dt) const;
+	double ComputeStep(double Error, double& Velocity, float Hz, float ExpSpeed, float Dt) const;
 };
 
 /** 求解器和调试绘制共用的屏幕基准。间隔表示期望值，贴身或碰撞时实际投影可以偏离。 */
@@ -229,6 +236,11 @@ public:
 	const FFocusVirtualTarget* GetVirtualTarget() const { return (bFilteringTarget || IsSwitchingTarget()) ? &VirtualTarget : nullptr; }
 
 private:
+	struct FFramingPose;
+	static FVector2D GetFramingTangents(const AWcPlayerCharacter& Player, FMinimalViewInfo& View);
+	static FFramingPose SolveFraming(const FFocusFramingConfig& Config, const FVector& ToTarget,
+		double PlayerZ, double SocketZ, const FVector2D& TanHalfFov);
+
 	// 进入时记录当前姿态，退出时记录相对自由镜头的差值。两者互斥。
 	struct FViewTransition
 	{

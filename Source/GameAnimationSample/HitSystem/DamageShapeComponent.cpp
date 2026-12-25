@@ -9,43 +9,40 @@
 #include "PrimitiveDrawingUtils.h"
 #endif
 
-namespace
+struct UDamageShapeComponent::FResolvedDamageBody
 {
-	struct FResolvedDamageBody
-	{
-		FVector Position;
-		FQuat Rotation;
-		FCollisionShape Collision;
-	};
+	FVector Position;
+	FQuat Rotation;
+	FCollisionShape Collision;
+};
 
-	// Use identical geometry for Chaos, runtime debug drawing and Persona.
-	bool ResolveBody(const USkeletalMeshComponent& Mesh, const FDamageTraceBody& Body, FResolvedDamageBody& Out)
+// Use identical geometry for Chaos, runtime debug drawing and Persona.
+bool UDamageShapeComponent::ResolveBody(const USkeletalMeshComponent& Mesh, const FDamageTraceBody& Body, FResolvedDamageBody& Out)
+{
+	if (!Body.SocketName.IsNone() && !Mesh.DoesSocketExist(Body.SocketName))
 	{
-		if (!Body.SocketName.IsNone() && !Mesh.DoesSocketExist(Body.SocketName))
-		{
-			return false;
-		}
-		const FTransform Parent = Body.SocketName.IsNone() ? Mesh.GetComponentTransform() : Mesh.GetSocketTransform(Body.SocketName);
-		const FTransform World = Body.LocalTransform * Parent;
-		Out.Position = World.GetLocation();
-		Out.Rotation = World.GetRotation();
-		const FVector Scale = World.GetScale3D().GetAbs();
-		switch (Body.Shape)
-		{
-		case EDamageTraceShape::Box:
-			Out.Collision = FCollisionShape::MakeBox((Body.BoxExtent.GetAbs() * Scale).ComponentMax(FVector(0.1)));
-			break;
-		case EDamageTraceShape::Capsule:
-		{
-			const float Radius = FMath::Max(0.1, Body.Radius * FMath::Max(Scale.X, Scale.Y));
-			Out.Collision = FCollisionShape::MakeCapsule(Radius, FMath::Max(double(Radius), Body.HalfHeight * Scale.Z));
-			break;
-		}
-		default:
-			Out.Collision = FCollisionShape::MakeSphere(FMath::Max(0.1, Body.Radius * Scale.GetMax()));
-		}
-		return true;
+		return false;
 	}
+	const FTransform Parent = Body.SocketName.IsNone() ? Mesh.GetComponentTransform() : Mesh.GetSocketTransform(Body.SocketName);
+	const FTransform World = Body.LocalTransform * Parent;
+	Out.Position = World.GetLocation();
+	Out.Rotation = World.GetRotation();
+	const FVector Scale = World.GetScale3D().GetAbs();
+	switch (Body.Shape)
+	{
+	case EDamageTraceShape::Box:
+		Out.Collision = FCollisionShape::MakeBox((Body.BoxExtent.GetAbs() * Scale).ComponentMax(FVector(0.1)));
+		break;
+	case EDamageTraceShape::Capsule:
+	{
+		const float Radius = FMath::Max(0.1, Body.Radius * FMath::Max(Scale.X, Scale.Y));
+		Out.Collision = FCollisionShape::MakeCapsule(Radius, FMath::Max(double(Radius), Body.HalfHeight * Scale.Z));
+		break;
+	}
+	default:
+		Out.Collision = FCollisionShape::MakeSphere(FMath::Max(0.1, Body.Radius * Scale.GetMax()));
+	}
+	return true;
 }
 
 UDamageShapeComponent::UDamageShapeComponent()

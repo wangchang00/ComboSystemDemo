@@ -12,6 +12,7 @@
 #include "SGraphPin.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
@@ -70,9 +71,11 @@ namespace
 		SLATE_BEGIN_ARGS(SComboSystemGraphPin) {}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, UEdGraphPin* Pin)
+		void Construct(const FArguments& InArgs, UEdGraphPin* Pin, bool bCompact)
 		{
-			SGraphPin::Construct(SGraphPin::FArguments(), Pin);
+			SGraphPin::FArguments PinArgs;
+			if (bCompact) PinArgs.SideToSideMargin(2.f);
+			SGraphPin::Construct(PinArgs, Pin);
 		}
 
 	protected:
@@ -96,14 +99,19 @@ void SComboSystemGraphNode::Construct(const FArguments& InArgs, UEdGraphNode* In
 	UpdateGraphNode();
 }
 
+bool SComboSystemGraphNode::IsSkillNode() const
+{
+	return GraphNode->IsA<UComboSystemGraphNode>() && !GraphNode->IsA<UComboSystemGraphEntryNode>()
+		&& !GraphNode->IsA<UComboSystemGraphJumpNode>();
+}
+
 void SComboSystemGraphNode::UpdateGraphNode()
 {
 	InputPins.Reset();
 	OutputPins.Reset();
 	LeftNodeBox.Reset();
 	RightNodeBox.Reset();
-	const bool bSkill = GraphNode->IsA<UComboSystemGraphNode>() && !GraphNode->IsA<UComboSystemGraphEntryNode>()
-		&& !GraphNode->IsA<UComboSystemGraphJumpNode>();
+	const bool bSkill = IsSkillNode();
 	const bool bEdge = GraphNode->IsA<UComboSystemGraphEdge>();
 	static const FSlateRoundedBoxBrush Card(FLinearColor::White, 6.0f);
 	static const FSlateRoundedBoxBrush Chip(FLinearColor::White, 7.0f);
@@ -121,12 +129,12 @@ void SComboSystemGraphNode::UpdateGraphNode()
 			SNew(SBorder)
 			.BorderImage(bEdge ? &Chip : &Card)
 			.BorderBackgroundColor(this, &SComboSystemGraphNode::GetHeaderColor)
-			.Padding(bEdge ? FMargin(10, 4) : FMargin(2, 5))
+			.Padding(bEdge ? FMargin(10, 4) : bSkill ? FMargin(2, 3) : FMargin(2, 5))
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[ SAssignNew(LeftNodeBox, SVerticalBox) ]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(bEdge ? 0.f : 6.f, 0)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(bEdge ? 0.f : bSkill ? 3.f : 6.f, 0)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()
@@ -146,35 +154,39 @@ void SComboSystemGraphNode::UpdateGraphNode()
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 						[
 							SNew(STextBlock).Visibility(bSkill ? EVisibility::Visible : EVisibility::Collapsed)
-							.Margin(FMargin(8, 0, 4, 0))
+							.Margin(FMargin(5, 0, 3, 0))
 							.Font(FAppStyle::GetFontStyle("SmallFont"))
 							.ColorAndOpacity_Lambda([this] { return FSlateColor(IsLive() ? FLinearColor(0.3f, 1.f, 0.68f) : FLinearColor(0.45f, 0.74f, 0.9f)); })
 							.Text_Lambda([this] { return FText::FromString(IsLive() ? TEXT("当前") : TEXT("技能")); })
 						]
-						+ SHorizontalBox::Slot().AutoWidth()
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 						[
 							SNew(SButton)
 							.Visibility(bSkill ? EVisibility::Visible : EVisibility::Collapsed)
+							.IsEnabled(this, &SComboSystemGraphNode::IsNodeEditable)
 							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-							.ContentPadding(FMargin(4, 0))
-							.ToolTipText(FText::FromString(TEXT("添加出口")))
+							.ContentPadding(FMargin(0, 1))
+							.ToolTipText(FText::FromString(TEXT("在右侧添加一个过渡出口，拖动黄色引脚连接下一招。")))
 							.OnClicked_Lambda([this] {
 								if (auto* Slot = Cast<UComboSystemGraphNode>(GraphNode)) Slot->AddOutputPin();
 								return FReply::Handled();
 							})
-							[ SNew(STextBlock).Text(FText::FromString(TEXT("+"))).ColorAndOpacity(FLinearColor::White) ]
+							[
+								SNew(SImage).Image(FAppStyle::GetBrush("Icons.PlusCircle"))
+								.ColorAndOpacity(FLinearColor(0.24f, 0.86f, 0.68f))
+							]
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						SNew(SBox).MinDesiredWidth(bEdge ? 104 : 128).MaxDesiredWidth(200)
+						SNew(SBox).MinDesiredWidth(bSkill ? 96 : 104).MaxDesiredWidth(bSkill ? 132 : 200)
 						.Visibility(bSkill || bEdge ? EVisibility::Visible : EVisibility::Collapsed)
 						[
 							SNew(STextBlock).Text(this, &SComboSystemGraphNode::GetAbilityText)
 							.WrapTextAt(bEdge ? 192.f : 0.f)
-							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-							.Margin(FMargin(0, 3, 0, 1))
-							.Font(FAppStyle::GetFontStyle("Graph.Node.PinName"))
+							.OverflowPolicy(bSkill ? ETextOverflowPolicy::MiddleEllipsis : ETextOverflowPolicy::Ellipsis)
+							.Margin(FMargin(0, bSkill ? 1 : 3, 0, 1))
+							.Font(FAppStyle::GetFontStyle(bSkill ? "SmallFont" : "Graph.Node.PinName"))
 							.ColorAndOpacity(FLinearColor(0.68f, 0.78f, 0.86f))
 						]
 					]
@@ -204,9 +216,59 @@ void SComboSystemGraphNode::UpdateGraphNode()
 	CreatePinWidgets();
 }
 
+void SComboSystemGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
+{
+	if (!IsSkillNode() || PinToAdd->GetDirection() != EGPD_Output)
+	{
+		SGraphNode::AddPin(PinToAdd);
+		return;
+	}
+
+	const FName PinName = PinToAdd->GetPinObj()->PinName;
+	UComboSystemGraphNode* SlotNode = CastChecked<UComboSystemGraphNode>(GraphNode);
+	const FText Label = SlotNode->GetOutputPinLabel(PinName);
+	PinToAdd->SetOwner(SharedThis(this));
+	PinToAdd->SetToolTipText(FText::Format(NSLOCTEXT("ComboSystemGraph", "DragOutput", "从{0}拖出连线，连接下一招。"), Label));
+	OutputPins.Add(PinToAdd);
+	RightNodeBox->AddSlot().AutoHeight().HAlign(HAlign_Right)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			// Keep pin anchors fixed when the edit controls appear.
+			.Visibility_Lambda([this] {
+				return IsHovered() || IsSelectedExclusively() ? EVisibility::Visible : EVisibility::Hidden;
+			})
+			.IsEnabled(this, &SComboSystemGraphNode::IsNodeEditable)
+			.ContentPadding(FMargin(0, 1))
+			.ToolTipText(FText::Format(NSLOCTEXT("ComboSystemGraph", "RemoveOutputTip", "删除{0}及其关联过渡"), Label))
+			.OnClicked_Lambda([WeakNode = TWeakObjectPtr<UComboSystemGraphNode>(SlotNode), PinName]
+			{
+				if (UComboSystemGraphNode* Node = WeakNode.Get()) Node->RemoveOutputPin(PinName);
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage).Image(FAppStyle::GetBrush("Icons.MinusCircle"))
+				.ColorAndOpacity(FLinearColor(1.f, 0.36f, 0.3f))
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2, 0, 0, 0)
+		[
+			SNew(STextBlock).Text(FText::AsNumber(OutputPins.Num())).ToolTipText(Label)
+			.Font(FAppStyle::GetFontStyle("SmallFont"))
+			.ColorAndOpacity(FLinearColor(1.f, 0.78f, 0.4f))
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		.Padding(GetDefault<UGraphEditorSettings>()->GetOutputPinPadding())
+		[ PinToAdd ]
+	];
+}
+
 TSharedPtr<SGraphPin> SComboSystemGraphNode::CreatePinWidget(UEdGraphPin* Pin) const
 {
-	TSharedRef<SComboSystemGraphPin> PinWidget = SNew(SComboSystemGraphPin, Pin);
+	TSharedRef<SComboSystemGraphPin> PinWidget = SNew(SComboSystemGraphPin, Pin, IsSkillNode());
 	PinWidget->SetShowLabel(false);
 	PinWidget->SetToolTipText(FText::FromName(Pin->PinName));
 	return PinWidget;

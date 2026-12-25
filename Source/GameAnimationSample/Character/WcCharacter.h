@@ -51,6 +51,15 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<class UBackForceComponent> BackForceComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="VFX")
+	TObjectPtr<class UCharacterVFXComponent> VFXComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="SFX", meta=(DisplayName="角色音效"))
+	TObjectPtr<class UCharacterSFXComponent> SFXComponent;
+
+	// 角色音效与特效共用挂点，优先使用显示网格。
+	static USceneComponent* FindEffectAttachParent(AActor* Actor, FName SocketName);
+
 	const struct FMonsterTableRow* FindMonsterRow() const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")

@@ -7,17 +7,14 @@
 #include "GameFramework/Actor.h"
 #include "GameAnimationSample/Data/DataTableManager.h"
 
-namespace
+UDamageShapeComponent* UAnimNotifyState_ShapeTrace::FindTraceManager(USkeletalMeshComponent* Mesh)
 {
-	UDamageShapeComponent* FindTraceManager(USkeletalMeshComponent* Mesh)
+	AActor* Owner = IsValid(Mesh) ? Mesh->GetOwner() : nullptr;
+	if (!IsValid(Owner) || !Owner->HasAuthority() || !Mesh->GetWorld() || !Mesh->GetWorld()->IsGameWorld())
 	{
-		AActor* Owner = IsValid(Mesh) ? Mesh->GetOwner() : nullptr;
-		if (!IsValid(Owner) || !Owner->HasAuthority() || !Mesh->GetWorld() || !Mesh->GetWorld()->IsGameWorld())
-		{
-			return nullptr;
-		}
-		return Owner->FindComponentByClass<UDamageShapeComponent>();
+		return nullptr;
 	}
+	return Owner->FindComponentByClass<UDamageShapeComponent>();
 }
 
 UAnimNotifyState_ShapeTrace::UAnimNotifyState_ShapeTrace()

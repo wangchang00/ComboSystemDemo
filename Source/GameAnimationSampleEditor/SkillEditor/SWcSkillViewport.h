@@ -68,7 +68,6 @@ protected:
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 
 private:
-	friend class FWcSkillViewportTest;
 	friend class FWcSkillViewportClient;
 	void OnAssetChanged(UObject* Object, FPropertyChangedEvent& Change);
 	void RefreshRootMotion();

@@ -94,6 +94,6 @@
 
 ### 本次验证记录
 
-- 使用本机已编译的 UE 5.9 模块，在 `/Engine/Maps/Entry` 启动独立进程，按 `Automation RunTests GameAnimationSample.Camera.` 过滤。编辑器 NullRHI 跑 [Focus](../Source/GameAnimationSample/Camera/FocusComponentTest.cpp)，客户端离屏渲染跑 [Marker](../Source/GameAnimationSample/Camera/FocusMarkerTest.cpp) 和 [Modify](../Source/GameAnimationSample/Camera/FocusCameraModifyTest.cpp)，三项均报告 Success。日志在 `Saved/Logs/FocusReviewEditor.log` 与 `Saved/Logs/FocusReviewClient.log`。
+此前使用 UE 5.9 验证了锁定逻辑、锁定标记与镜头跟随，三项均通过。
 - 运行时还出现已有的 MyClass 重定向冲突、FInputMappingData::InputAction 初始化报错，以及客户端加载编辑器模块引用等警告。独立编辑器进程的 MCP 端口也被占用。以上未导致三个用例失败，本次未修改相关设置。
 - 离线页的五组预设、手动遮挡、窗口切换与小屏宽度已在 Edge 检查。实际战斗场景、手柄实操、原作逐帧比对和拟议辅助仍待验证。工作区已有的 `Content/Input/IMC_GDCMotionMatching.uasset` 修改保持原样。

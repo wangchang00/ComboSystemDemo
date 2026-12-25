@@ -34,7 +34,6 @@ public:
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
-	friend class FWcSkillViewportTest;
 	static constexpr float LabelWidth = 164.f;
 	static constexpr float RowHeight = 30.f;
 	enum class EKind { Section, Segment, Notify, State };

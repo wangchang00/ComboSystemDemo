@@ -11,6 +11,8 @@
 #include "GameAnimationSample/HitSystem/BackForceComponent.h"
 #include "GameAnimationSample/HitSystem/DamageHitProcessComponent.h"
 #include "GameAnimationSample/HitSystem/DamageCalculateComponent.h"
+#include "GameAnimationSample/VFX/CharacterVFXComponent.h"
+#include "GameAnimationSample/SFX/CharacterSFXComponent.h"
 
 AWcCharacter::AWcCharacter()
 {
@@ -19,6 +21,8 @@ AWcCharacter::AWcCharacter()
 	PrimaryActorTick.bCanEverTick = true;
 	DamageShapeComponent = CreateDefaultSubobject<UDamageShapeComponent>("DamageShapeComponent");
 	BackForceComponent = CreateDefaultSubobject<UBackForceComponent>("BackForceComponent");
+	VFXComponent = CreateDefaultSubobject<UCharacterVFXComponent>("VFXComponent");
+	SFXComponent = CreateDefaultSubobject<UCharacterSFXComponent>("SFXComponent");
 	DamageHitProcessComponent = CreateDefaultSubobject<UDamageHitProcessComponent>("DamageHitProcessComponent");
 	DamageCaculateComponent = CreateDefaultSubobject<UDamageCalculateComponent>("DamageCaculateComponent");
 	ASCComponent = CreateDefaultSubobject<UWcAscComponent>("ASCComponent");
@@ -29,6 +33,24 @@ void AWcCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AWcCharacter, MonsterId);
+}
+
+// Keep sounds and visuals on the same mesh, including retargeted monsters.
+USceneComponent* AWcCharacter::FindEffectAttachParent(AActor* Actor, FName SocketName)
+{
+	if (!IsValid(Actor)) return nullptr;
+
+	USceneComponent* Parent = Actor->GetRootComponent();
+	if (ACharacter* Character = Cast<ACharacter>(Actor))
+	{
+		Parent = Character->GetMesh();
+		const AWcCharacter* Wc = Cast<AWcCharacter>(Character);
+		if (Wc && IsValid(Wc->DisplayMesh) && (SocketName.IsNone() || Wc->DisplayMesh->DoesSocketExist(SocketName)))
+		{
+			return Wc->DisplayMesh;
+		}
+	}
+	return IsValid(Parent) && (SocketName.IsNone() || Parent->DoesSocketExist(SocketName)) ? Parent : nullptr;
 }
 
 const FMonsterTableRow* AWcCharacter::FindMonsterRow() const

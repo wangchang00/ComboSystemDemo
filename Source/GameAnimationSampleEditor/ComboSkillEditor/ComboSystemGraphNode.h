@@ -27,6 +27,7 @@ public:
 
 	UEdGraphPin* GetInputPin() const;
 	TArray<UEdGraphPin*> GetOutputPins() const;
+	FText GetOutputPinLabel(FName PinName) const;
 	void AddOutputPin();
 	void RemoveOutputPin(FName PinName);
 };

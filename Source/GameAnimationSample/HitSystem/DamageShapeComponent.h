@@ -77,6 +77,9 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+	struct FResolvedDamageBody;
+	static bool ResolveBody(const USkeletalMeshComponent& Mesh, const FDamageTraceBody& Body, FResolvedDamageBody& Out);
+
 #if WITH_EDITOR
 	friend class UHitDebugSubsystem;
 #endif

@@ -7,7 +7,9 @@
 #include "ComboSystemGraph.h"
 #include "ComboSystemGraphEntryNode.h"
 #include "ComboSystemGraphJumpNode.h"
+#include "EdGraph/EdGraphPin.h"
 #include "ScopedTransaction.h"
+#include "Misc/MessageDialog.h"
 #include "ToolMenu.h"
 
 namespace
@@ -106,7 +108,7 @@ void UComboSystemGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNod
 	FToolMenuSection& Section = Menu->AddSection(TEXT("ComboNode"), NSLOCTEXT("ComboSystemGraph", "ComboNodeMenu", "技能槽"));
 	Section.AddMenuEntry(
 		TEXT("AddOutputPin"),
-		NSLOCTEXT("ComboSystemGraph", "AddOutputPin", "添加过渡出口"),
+		NSLOCTEXT("ComboSystemGraph", "AddOutputPin", "添加出口"),
 		NSLOCTEXT("ComboSystemGraph", "AddOutputPinTooltip", "为此技能槽添加一个过渡出口。"),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateUObject(const_cast<UComboSystemGraphNode*>(this), &UComboSystemGraphNode::AddOutputPin))
@@ -121,8 +123,8 @@ void UComboSystemGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNod
 
 		const FName PinName = OutputPin->PinName;
 		const FText EntryLabel = FText::Format(
-			NSLOCTEXT("ComboSystemGraph", "RemoveOutputPinEntry", "删除出口 {0}"),
-			FText::FromName(PinName));
+			NSLOCTEXT("ComboSystemGraph", "RemoveOutputPinEntry", "删除{0}"),
+			GetOutputPinLabel(PinName));
 		Section.AddMenuEntry(
 			FName(*FString::Printf(TEXT("RemoveOutputPin_%s"), *PinName.ToString())),
 			EntryLabel,
@@ -165,6 +167,23 @@ TArray<UEdGraphPin*> UComboSystemGraphNode::GetOutputPins() const
 	return OutputPins;
 }
 
+FText UComboSystemGraphNode::GetOutputPinLabel(FName PinName) const
+{
+	int32 Index = 0;
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		if (Pin && Pin->Direction == EGPD_Output)
+		{
+			++Index;
+			if (Pin->PinName == PinName)
+			{
+				return FText::Format(NSLOCTEXT("ComboSystemGraph", "OutputLabel", "出口 {0}"), Index);
+			}
+		}
+	}
+	return FText::FromName(PinName);
+}
+
 void UComboSystemGraphNode::AddOutputPin()
 {
 	if (IsA<UComboSystemGraphJumpNode>())
@@ -196,6 +215,17 @@ void UComboSystemGraphNode::RemoveOutputPin(FName PinName)
 	if (!OutputPin)
 	{
 		return;
+	}
+
+	if (!OutputPin->LinkedTo.IsEmpty())
+	{
+		const FText Prompt = FText::Format(NSLOCTEXT("ComboSystemGraph", "ConfirmRemoveOutput",
+			"删除「{0}」的{1}？关联的 {2} 条过渡也会被删除。"),
+			GetNodeTitle(ENodeTitleType::ListView), GetOutputPinLabel(PinName), OutputPin->LinkedTo.Num());
+		if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, Prompt) != EAppReturnType::Yes)
+		{
+			return;
+		}
 	}
 
 	const FScopedTransaction Transaction(NSLOCTEXT("ComboSystemGraph", "RemoveOutputPinTransaction", "删除连击过渡出口"));

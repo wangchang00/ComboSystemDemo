@@ -21,7 +21,6 @@ public:
 	void Reset();
 	void Refresh();
 private:
-	friend class FComboPagesTest;
 	struct FBranch
 	{
 		TWeakObjectPtr<UComboSystemGraphEdge> Edge;

@@ -75,6 +75,10 @@ public:
 		float Step = 0.f;
 
 		FVector Advance(float DeltaTime);
+
+	private:
+		float Evaluate(float T) const;
+		float EvaluateSpring(float T) const;
 	};
 
 #if WITH_EDITOR
@@ -84,6 +88,8 @@ public:
 #endif
 
 private:
+	static bool CanApplyBackForce(AActor* Target);
+
 	TArray<FBackForceTask> ActiveTasks;
 #if WITH_EDITOR
 	TOptional<FBackForceConfig> DebugLastForce;

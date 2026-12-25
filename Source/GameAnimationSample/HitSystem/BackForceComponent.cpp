@@ -4,41 +4,39 @@
 #include "Engine/HitResult.h"
 #include "GameFramework/Actor.h"
 
-namespace
+bool UBackForceComponent::CanApplyBackForce(AActor* Target)
 {
-	bool CanApplyBackForce(AActor* Target)
+	if (!IsValid(Target) || Target->IsActorBeingDestroyed())
 	{
-		if (!IsValid(Target) || Target->IsActorBeingDestroyed())
-		{
-			return false;
-		}
-		const USceneComponent* Root = Target->GetRootComponent();
-		return IsValid(Root) && Root->IsRegistered() && Root->Mobility == EComponentMobility::Movable
-			&& !Root->IsSimulatingPhysics();
+		return false;
 	}
+	const USceneComponent* Root = Target->GetRootComponent();
+	return IsValid(Root) && Root->IsRegistered() && Root->Mobility == EComponentMobility::Movable
+		&& !Root->IsSimulatingPhysics();
+}
 
-	float EvaluateSpring(float T, float Damping)
-	{
-		// Unit step response from rest. Fit eight decay time constants into Duration.
-		const float Decay = 8.f * T;
-		const float Phase = Decay * FMath::Sqrt(1.f - Damping * Damping) / Damping;
-		// sin(phase) / phase tends to 1 at critical damping.
-		const float Sinc = Phase < UE_SMALL_NUMBER ? 1.f : FMath::Sin(Phase) / Phase;
-		const float Error = FMath::Exp(-Decay) * (FMath::Cos(Phase) + Decay * Sinc);
-		// Fade the remaining error to zero with zero end velocity.
-		return 1.f - Error * (1.f - FMath::SmoothStep(0.8f, 1.f, T));
-	}
+float UBackForceComponent::FBackForceTask::EvaluateSpring(float T) const
+{
+	const float Damping = SpringDampingRatio;
+	// Unit step response from rest. Fit eight decay time constants into Duration.
+	const float Decay = 8.f * T;
+	const float Phase = Decay * FMath::Sqrt(1.f - Damping * Damping) / Damping;
+	// sin(phase) / phase tends to 1 at critical damping.
+	const float Sinc = Phase < UE_SMALL_NUMBER ? 1.f : FMath::Sin(Phase) / Phase;
+	const float Error = FMath::Exp(-Decay) * (FMath::Cos(Phase) + Decay * Sinc);
+	// Fade the remaining error to zero with zero end velocity.
+	return 1.f - Error * (1.f - FMath::SmoothStep(0.8f, 1.f, T));
+}
 
-	float EvaluateBackForce(EBackForceTransition Transition, float T, float Damping)
+float UBackForceComponent::FBackForceTask::Evaluate(float T) const
+{
+	switch (Transition)
 	{
-		switch (Transition)
-		{
-		case EBackForceTransition::EaseIn: return T * T;
-		case EBackForceTransition::EaseOut: return T * (2.f - T);
-		case EBackForceTransition::EaseInOut: return T * T * (3.f - 2.f * T);
-		case EBackForceTransition::Spring: return EvaluateSpring(T, Damping);
-		default: return T;
-		}
+	case EBackForceTransition::EaseIn: return T * T;
+	case EBackForceTransition::EaseOut: return T * (2.f - T);
+	case EBackForceTransition::EaseInOut: return T * T * (3.f - 2.f * T);
+	case EBackForceTransition::Spring: return EvaluateSpring(T);
+	default: return T;
 	}
 }
 
@@ -83,7 +81,7 @@ bool UBackForceComponent::StartBackForce(const FBackForceConfig& Config)
 FVector UBackForceComponent::FBackForceTask::Advance(float DeltaTime)
 {
 	Elapsed = FMath::Min(Elapsed + DeltaTime, Duration);
-	const float Next = EvaluateBackForce(Transition, Elapsed / Duration, SpringDampingRatio);
+	const float Next = Evaluate(Elapsed / Duration);
 	Step = Next - Progress;
 	Progress = Next;
 	return Displacement * Step;

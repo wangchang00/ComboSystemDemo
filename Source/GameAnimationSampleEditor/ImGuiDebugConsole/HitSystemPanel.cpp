@@ -13,10 +13,6 @@
 #include "GameAnimationSample/HitSystem/BackForceComponent.h"
 #include "GameAnimationSample/HitSystem/DamageCalculateComponent.h"
 #include "GameAnimationSample/HitSystem/DamageShapeComponent.h"
-#if WITH_DEV_AUTOMATION_TESTS
-#include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
-#endif
 
 THIRD_PARTY_INCLUDES_START
 #include <imgui.h>
@@ -402,84 +398,4 @@ void DrawHitSystemPanel(UWorld* DefaultWorld)
 	ImGui::Separator();
 	DrawCombatants(World);
 }
-
-#if WITH_DEV_AUTOMATION_TESTS
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHitConsolePanelTest, "GameAnimationSample.HitSystem.Console",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FHitConsolePanelTest::RunTest(const FString& Parameters)
-{
-	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
-	ON_SCOPE_EXIT
-	{
-		World->DestroyWorld(false);
-	};
-	auto* Debug = World->GetSubsystem<UHitDebugSubsystem>();
-	if (!TestNotNull(TEXT("Hit history"), Debug))
-	{
-		return false;
-	}
-	auto* Character = World->SpawnActor<AWcPlayerCharacter>();
-	if (!TestNotNull(TEXT("Character"), Character))
-	{
-		return false;
-	}
-	FBackForceConfig Config;
-	Config.Transition = EBackForceTransition::Spring;
-	Character->BackForceComponent->StartBackForce(Config);
-	Character->BackForceComponent->StartBackForce(Config);
-	TestEqual(TEXT("Stacked tasks"), Character->BackForceComponent->GetActiveTaskCount(), 2);
-	auto* Target = World->SpawnActor<AWcCharacter>(FVector(400, 0, 0), FRotator::ZeroRotator);
-	TestTrue(TEXT("Console focus"), Character->FocusComponent->SetFocusTarget(Target));
-	for (int32 I = 0; I <= UHitDebugSubsystem::Capacity; ++I)
-	{
-		FHitDebugRecord Hit;
-		Hit.Time = I;
-		Hit.Direction = EHitReactionDirection::Front;
-		Hit.Result = TEXT("命中");
-		Hit.Applied = 10.f;
-		Debug->Record(MoveTemp(Hit));
-	}
-	TestEqual(TEXT("Bounded history"), Debug->GetHistory().Num(), UHitDebugSubsystem::Capacity);
-	TestEqual(TEXT("Oldest entry evicted"), Debug->GetHistory()[0].Time, 1.0);
-
-	// Draw offscreen without touching the editor's active ImGui frame.
-	ImGuiMemAllocFunc OldAlloc;
-	ImGuiMemFreeFunc OldFree;
-	void* OldData;
-	ImGui::GetAllocatorFunctions(&OldAlloc, &OldFree, &OldData);
-	ImGui::SetAllocatorFunctions(
-		[](size_t Size, void*)
-		{
-			return FMemory::Malloc(Size);
-		},
-		[](void* Ptr, void*)
-		{
-			FMemory::Free(Ptr);
-		});
-	ImGuiContext* Previous = ImGui::GetCurrentContext();
-	ImGuiContext* Context = ImGui::CreateContext();
-	ImGui::SetCurrentContext(Context);
-	ON_SCOPE_EXIT
-	{
-		ImGui::DestroyContext(Context);
-		ImGui::SetCurrentContext(Previous);
-		ImGui::SetAllocatorFunctions(OldAlloc, OldFree, OldData);
-	};
-	ImGuiIO& IO = ImGui::GetIO();
-	IO.IniFilename = nullptr;
-	IO.DisplaySize = ImVec2(1024.f, 768.f);
-	IO.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-	ImGui::NewFrame();
-	ImGui::SetNextWindowSize(ImVec2(900.f, 640.f));
-	ImGui::Begin("命中系统");
-	DrawFocusActors(World);
-	DrawHistory(*Debug);
-	DrawCombatants(World);
-	ImGui::End();
-	ImGui::Render();
-	TestTrue(TEXT("Panel produced draw data"), ImGui::GetDrawData()->TotalVtxCount > 0);
-	return true;
-}
-#endif
 

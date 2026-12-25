@@ -17,49 +17,46 @@
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 
-namespace
+bool UFocusComponent::IsFocusCharacterAlive(const AWcCharacter* Character)
 {
-	bool IsFocusCharacterAlive(const AWcCharacter* Character)
+	return IsValid(Character) && !Character->IsActorBeingDestroyed()
+		&& IsValid(Character->AttributeSet) && Character->AttributeSet->GetHealth() > 0.f;
+}
+
+const FFocusTargetConfig* UFocusComponent::GetTargetConfig(const AWcCharacter& Character)
+{
+	// 手动放置且未指定怪物 ID 的角色沿用默认值，填写了无效 ID 时禁止锁定。
+	static const FFocusTargetConfig Defaults;
+	if (Character.MonsterId.IsNone())
 	{
-		return IsValid(Character) && !Character->IsActorBeingDestroyed()
-			&& IsValid(Character->AttributeSet) && Character->AttributeSet->GetHealth() > 0.f;
+		return &Defaults;
 	}
+	const FMonsterTableRow* Row = Character.FindMonsterRow();
+	return Row ? &Row->FocusTarget : nullptr;
+}
 
-	const FFocusTargetConfig* GetTargetConfig(const AWcCharacter& Character)
+// 视线检测和屏幕标记共用同一挂点。无有效骨骼时使用角色局部偏移。
+struct UFocusComponent::FFocusAnchor
+{
+	USceneComponent* Parent;
+	FName Socket;
+	FVector Offset;
+
+	FVector Location() const
 	{
-		// 手动放置且未指定怪物 ID 的角色沿用默认值，填写了无效 ID 时禁止锁定。
-		static const FFocusTargetConfig Defaults;
-		if (Character.MonsterId.IsNone())
-		{
-			return &Defaults;
-		}
-		const FMonsterTableRow* Row = Character.FindMonsterRow();
-		return Row ? &Row->FocusTarget : nullptr;
+		return Parent->GetSocketTransform(Socket).TransformPositionNoScale(Offset);
 	}
+};
 
-	// 视线检测和屏幕标记共用同一挂点。无有效骨骼时使用角色局部偏移。
-	struct FFocusAnchor
+UFocusComponent::FFocusAnchor UFocusComponent::ResolveAnchor(const AWcCharacter& Character)
+{
+	const auto* Config = GetTargetConfig(Character);
+	auto* Mesh = IsValid(Character.DisplayMesh) ? Character.DisplayMesh.Get() : Character.GetMesh();
+	if (Config && IsValid(Mesh) && !Config->FocusSocketName.IsNone() && Mesh->DoesSocketExist(Config->FocusSocketName))
 	{
-		USceneComponent* Parent;
-		FName Socket;
-		FVector Offset;
-
-		FVector Location() const
-		{
-			return Parent->GetSocketTransform(Socket).TransformPositionNoScale(Offset);
-		}
-	};
-
-	FFocusAnchor ResolveAnchor(const AWcCharacter& Character)
-	{
-		const auto* Config = GetTargetConfig(Character);
-		auto* Mesh = IsValid(Character.DisplayMesh) ? Character.DisplayMesh.Get() : Character.GetMesh();
-		if (Config && IsValid(Mesh) && !Config->FocusSocketName.IsNone() && Mesh->DoesSocketExist(Config->FocusSocketName))
-		{
-			return {Mesh, Config->FocusSocketName, FVector::ZeroVector};
-		}
-		return {Character.GetRootComponent(), NAME_None, Config ? Config->FallbackOffset : FVector::ZeroVector};
+		return {Mesh, Config->FocusSocketName, FVector::ZeroVector};
 	}
+	return {Character.GetRootComponent(), NAME_None, Config ? Config->FallbackOffset : FVector::ZeroVector};
 }
 
 UFocusComponent::UFocusComponent()

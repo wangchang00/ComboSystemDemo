@@ -33,7 +33,6 @@ public:
 	virtual FString GetReferencerName() const override;
 
 private:
-	friend class FComboPagesTest;
 	TSharedRef<SDockTab> SpawnGraphTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnOutlineTab(const FSpawnTabArgs& Args);

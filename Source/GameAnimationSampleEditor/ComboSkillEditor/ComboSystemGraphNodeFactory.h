@@ -22,9 +22,11 @@ public:
 
 protected:
 	virtual void UpdateGraphNode() override;
+	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
 	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 
 private:
+	bool IsSkillNode() const;
 	bool GetPinAnchor(const TSharedRef<SGraphPin>& Pin, FVector2D& Anchor) const;
 	bool GetTransitionSpline(FVector2D& Start, FVector2D& End, FVector2D& Tangent) const;
 	bool IsLive() const;

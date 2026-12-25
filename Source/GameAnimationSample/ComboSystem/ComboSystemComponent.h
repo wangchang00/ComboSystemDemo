@@ -35,12 +35,6 @@ class GAMEANIMATIONSAMPLE_API UComboSystemComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
-#if WITH_DEV_AUTOMATION_TESTS
-	friend class FComboRuntimeNodeLifetimeTest;
-	friend class FComboAutoTransitionTest;
-	friend class FComboConditionsTest;
-#endif
-
 public:
 	// Sets default values for this component's properties
 	UComboSystemComponent();

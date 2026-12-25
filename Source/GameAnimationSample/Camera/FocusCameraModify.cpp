@@ -9,160 +9,157 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "SceneView.h"
 
-namespace
+// 用本帧的投影矩阵取得水平、垂直半视场角正切。避免使用上一帧相机缓存。
+FVector2D UFocusCameraModify::GetFramingTangents(const AWcPlayerCharacter& Player, FMinimalViewInfo& View)
 {
-	// 用本帧的投影矩阵取得水平、垂直半视场角正切。避免使用上一帧相机缓存。
-	FVector2D GetFramingTangents(const AWcPlayerCharacter& Player, FMinimalViewInfo& View)
+	const auto* PC = Cast<APlayerController>(Player.GetController());
+	const auto* Local = PC ? PC->GetLocalPlayer() : nullptr;
+	if (Local && !View.bConstrainAspectRatio)
 	{
-		const auto* PC = Cast<APlayerController>(Player.GetController());
-		const auto* Local = PC ? PC->GetLocalPlayer() : nullptr;
-		if (Local && !View.bConstrainAspectRatio)
+		int32 Width = 0, Height = 0;
+		PC->GetViewportSize(Width, Height);
+		const FIntRect Rect(0, 0, FMath::RoundToInt(Width * Local->Size.X), FMath::RoundToInt(Height * Local->Size.Y));
+		if (Rect.Width() > 0 && Rect.Height() > 0)
 		{
-			int32 Width = 0, Height = 0;
-			PC->GetViewportSize(Width, Height);
-			const FIntRect Rect(0, 0, FMath::RoundToInt(Width * Local->Size.X), FMath::RoundToInt(Height * Local->Size.Y));
-			if (Rect.Width() > 0 && Rect.Height() > 0)
-			{
-				FSceneViewProjectionData Data;
-				Data.SetViewRectangle(Rect);
-				FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(View, Local->AspectRatioAxisConstraint, Rect, Data);
-				return FVector2D(1. / Data.ProjectionMatrix.M[0][0], 1. / Data.ProjectionMatrix.M[1][1]);
-			}
+			FSceneViewProjectionData Data;
+			Data.SetViewRectangle(Rect);
+			FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(View, Local->AspectRatioAxisConstraint, Rect, Data);
+			return FVector2D(1. / Data.ProjectionMatrix.M[0][0], 1. / Data.ProjectionMatrix.M[1][1]);
 		}
-		const FMatrix Projection = View.CalculateProjectionMatrix();
-		return FVector2D(1. / Projection.M[0][0], 1. / Projection.M[1][1]);
+	}
+	const FMatrix Projection = View.CalculateProjectionMatrix();
+	return FVector2D(1. / Projection.M[0][0], 1. / Projection.M[1][1]);
+}
+
+struct UFocusCameraModify::FFramingPose
+{
+	FRotator Rotation;
+	FVector Offset;
+};
+
+// 玩家原点在臂轴正下方。相机局部 X 朝前、Y 朝右、Z 朝上。
+UFocusCameraModify::FFramingPose UFocusCameraModify::SolveFraming(const FFocusFramingConfig& Config, const FVector& ToTarget,
+	double PlayerZ, double SocketZ, const FVector2D& TanHalfFov)
+{
+	const double D = ToTarget.Size2D();
+	const double TargetZ = PlayerZ + ToTarget.Z + Config.TargetHeight;
+	const double Length = FMath::Max(100.f, Config.ArmLength);
+	const FFocusFramingGuides Guides(Config);
+	const double Gap = Guides.Gap;
+	const double CenterBias = Guides.CenterBias;
+	const double Slope = (1. - 2. * Guides.TargetY) * TanHalfFov.Y;
+	const double Inclination = FMath::Atan(Slope);
+	const double Height = (SocketZ + Slope * Length) * FMath::Cos(Inclination);
+	const double MinPitch = -FMath::DegreesToRadians(FMath::Clamp(Config.MaxDownAngle, 0.f, 80.f));
+	const double MaxPitch = FMath::DegreesToRadians(FMath::Clamp(Config.MaxUpAngle, 0.f, 80.f));
+
+	// 固定绕转角后，俯仰由目标高度和屏幕 Y 解出。横向用两人的透视深度分别计算，
+	// 求满足间隔所需的绕转角，不把世界坐标中点误作屏幕中点。
+	double Low = 0., High = FMath::DegreesToRadians(FMath::Clamp(Config.MaxOrbit, 0.f, 80.f));
+	double Orbit = 0., Pitch = 0., Lateral = 0., PlayerDepth = 0., TargetDepth = 0.;
+	for (int32 Step = 0; Step < 14; ++Step)
+	{
+		Orbit = (Low + High) * 0.5;
+		const double Forward = D * FMath::Cos(Orbit);
+		Lateral = D * FMath::Sin(Orbit);
+		const double Radius = FMath::Max(1., FMath::Sqrt(Forward * Forward + TargetZ * TargetZ));
+		Pitch = FMath::Clamp(FMath::Atan2(TargetZ, Forward) - Inclination
+			- FMath::Asin(FMath::Clamp(Height / Radius, -1., 1.)), MinPitch, MaxPitch);
+		PlayerDepth = FMath::Max(1., Length + PlayerZ * FMath::Sin(Pitch));
+		TargetDepth = FMath::Max(1., Length + Forward * FMath::Cos(Pitch) + TargetZ * FMath::Sin(Pitch));
+		const double Required = TanHalfFov.X * ((Gap + 2. * CenterBias) * PlayerDepth
+			+ (Gap - 2. * CenterBias) * TargetDepth);
+		if (Lateral < Required) Low = Orbit;
+		else High = Orbit;
 	}
 
-	struct FFramingPose
+	// 贴身或达到绕转上限时缩小间隔。横移保持在双方之间，避免将两人推至同侧。
+	const double Side = FMath::Clamp(PlayerDepth * (Lateral + 4. * TanHalfFov.X * CenterBias * TargetDepth)
+		/ (PlayerDepth + TargetDepth), Lateral * 0.05, Lateral * 0.95);
+	const double Sign = Guides.Sign;
+	return {FRotator(FMath::RadiansToDegrees(Pitch), ToTarget.Rotation().Yaw - Sign * FMath::RadiansToDegrees(Orbit), 0.),
+		FVector(-Length, Sign * Side, SocketZ)};
+}
+
+double FFocusFollowConfig::FollowAlpha(float Speed, float DeltaTime)
+{
+	return Speed > 0.f ? 1. - FMath::Exp(-double(Speed) * DeltaTime) : 1.;
+}
+
+// 虚拟目标在水平面和竖直轴分别过滤位移，不对求解后的机位分轴裁剪。
+FVector FFocusFollowConfig::FilterTargetDelta(const FVector& Delta, FVector& Velocity, double& Response,
+	double Dead, double Soft, float Dt) const
+{
+	const double Distance = Delta.Size();
+	const double Strength = Soft > Dead ? FMath::SmoothStep(Dead, Soft, Distance) : 1.;
+	Response = FMath::Lerp(Response, FMath::Lerp(0.4, 1., Strength), FollowAlpha(SoftTransitionSpeed, Dt));
+	if (Dead <= UE_SMALL_NUMBER || Dt <= 0.f)
 	{
-		FRotator Rotation;
-		FVector Offset;
-	};
-
-	// 玩家原点在臂轴正下方。相机局部 X 朝前、Y 朝右、Z 朝上。
-	FFramingPose SolveFraming(const FFocusFramingConfig& Config, const FVector& ToTarget,
-		double PlayerZ, double SocketZ, const FVector2D& TanHalfFov)
-	{
-		const double D = ToTarget.Size2D();
-		const double TargetZ = PlayerZ + ToTarget.Z + Config.TargetHeight;
-		const double Length = FMath::Max(100.f, Config.ArmLength);
-		const FFocusFramingGuides Guides(Config);
-		const double Gap = Guides.Gap;
-		const double CenterBias = Guides.CenterBias;
-		const double Slope = (1. - 2. * Guides.TargetY) * TanHalfFov.Y;
-		const double Inclination = FMath::Atan(Slope);
-		const double Height = (SocketZ + Slope * Length) * FMath::Cos(Inclination);
-		const double MinPitch = -FMath::DegreesToRadians(FMath::Clamp(Config.MaxDownAngle, 0.f, 80.f));
-		const double MaxPitch = FMath::DegreesToRadians(FMath::Clamp(Config.MaxUpAngle, 0.f, 80.f));
-
-		// 固定绕转角后，俯仰由目标高度和屏幕 Y 解出。横向用两人的透视深度分别计算，
-		// 求满足间隔所需的绕转角，不把世界坐标中点误作屏幕中点。
-		double Low = 0., High = FMath::DegreesToRadians(FMath::Clamp(Config.MaxOrbit, 0.f, 80.f));
-		double Orbit = 0., Pitch = 0., Lateral = 0., PlayerDepth = 0., TargetDepth = 0.;
-		for (int32 Step = 0; Step < 14; ++Step)
-		{
-			Orbit = (Low + High) * 0.5;
-			const double Forward = D * FMath::Cos(Orbit);
-			Lateral = D * FMath::Sin(Orbit);
-			const double Radius = FMath::Max(1., FMath::Sqrt(Forward * Forward + TargetZ * TargetZ));
-			Pitch = FMath::Clamp(FMath::Atan2(TargetZ, Forward) - Inclination
-				- FMath::Asin(FMath::Clamp(Height / Radius, -1., 1.)), MinPitch, MaxPitch);
-			PlayerDepth = FMath::Max(1., Length + PlayerZ * FMath::Sin(Pitch));
-			TargetDepth = FMath::Max(1., Length + Forward * FMath::Cos(Pitch) + TargetZ * FMath::Sin(Pitch));
-			const double Required = TanHalfFov.X * ((Gap + 2. * CenterBias) * PlayerDepth
-				+ (Gap - 2. * CenterBias) * TargetDepth);
-			if (Lateral < Required) Low = Orbit;
-			else High = Orbit;
-		}
-
-		// 贴身或达到绕转上限时缩小间隔。横移保持在双方之间，避免将两人推至同侧。
-		const double Side = FMath::Clamp(PlayerDepth * (Lateral + 4. * TanHalfFov.X * CenterBias * TargetDepth)
-			/ (PlayerDepth + TargetDepth), Lateral * 0.05, Lateral * 0.95);
-		const double Sign = Guides.Sign;
-		return {FRotator(FMath::RadiansToDegrees(Pitch), ToTarget.Rotation().Yaw - Sign * FMath::RadiansToDegrees(Orbit), 0.),
-			FVector(-Length, Sign * Side, SocketZ)};
+		Velocity = FVector::ZeroVector;
+		return Delta;
 	}
 
-	double FollowAlpha(float Speed, float DeltaTime)
+	if (Distance > Dead)
 	{
-		return Speed > 0.f ? 1. - FMath::Exp(-double(Speed) * DeltaTime) : 1.;
-	}
-
-	// 虚拟目标在水平面和竖直轴分别过滤位移，不对求解后的机位分轴裁剪。
-	FVector FilterTargetDelta(const FVector& Delta, FVector& Velocity, double& Response,
-		double Dead, double Soft, const FFocusFollowConfig& Follow, float Dt)
-	{
-		const double Distance = Delta.Size();
-		const double Strength = Soft > Dead ? FMath::SmoothStep(Dead, Soft, Distance) : 1.;
-		Response = FMath::Lerp(Response, FMath::Lerp(0.4, 1., Strength), FollowAlpha(Follow.SoftTransitionSpeed, Dt));
-		if (Dead <= UE_SMALL_NUMBER || Dt <= 0.f)
-		{
-			Velocity = FVector::ZeroVector;
-			return Delta;
-		}
-
-		if (Distance > Dead)
-		{
-			// 只追赶越界部分。将 60 Hz 下的追赶比例折算到当前帧，软区外限制最大滞后。
-			const double Alpha = 1. - FMath::Pow(1. - Response, 60. * Dt);
-			const double Travel = FMath::Max(Distance - Soft, (Distance - Dead) * Alpha);
-			const FVector Step = Delta * (Travel / Distance);
-			Velocity = Step / Dt;
-			return Step;
-		}
-
-		const double Decay = Follow.DeadZoneDecaySpeed;
-		if (Decay <= 0. || Velocity.IsNearlyZero(0.01))
-		{
-			Velocity = FVector::ZeroVector;
-			return FVector::ZeroVector;
-		}
-		// 速度积分的剩余行程不超过死区半径，并限制在实际目标周围，防止急停后反向追赶。
-		Velocity = Velocity.GetClampedToMaxSize(Dead * Decay);
-		const double Alpha = FollowAlpha(Follow.DeadZoneDecaySpeed, Dt);
-		const FVector Step = Velocity * (Alpha / Decay);
-		Velocity *= 1. - Alpha;
-		if ((Delta - Step).SizeSquared() > Dead * Dead)
-		{
-			Velocity = FVector::ZeroVector;
-			return Delta - (Delta - Step).GetClampedToMaxSize(Dead);
-		}
+		// 只追赶越界部分。将 60 Hz 下的追赶比例折算到当前帧，软区外限制最大滞后。
+		const double Alpha = 1. - FMath::Pow(1. - Response, 60. * Dt);
+		const double Travel = FMath::Max(Distance - Soft, (Distance - Dead) * Alpha);
+		const FVector Step = Delta * (Travel / Distance);
+		Velocity = Step / Dt;
 		return Step;
 	}
 
-	// 输入相对误差，返回这一帧的位移。旋转先取最短角差，避免在 ±180° 处绕远。
-	double FollowStep(double Error, double& Velocity, const FFocusFollowConfig& Follow, float Hz,
-		float ExpSpeed, float Dt)
+	const double Decay = DeadZoneDecaySpeed;
+	if (Decay <= 0. || Velocity.IsNearlyZero(0.01))
 	{
-		if (FMath::Abs(Error) < 1.e-6 && FMath::Abs(Velocity) < 1.e-4)
-		{
-			Velocity = 0.;
-			return 0.;
-		}
-		if (!Follow.bUseSpring)
-		{
-			Velocity = 0.;
-			return Error * FollowAlpha(ExpSpeed, Dt);
-		}
-		const float Frequency = FMath::Clamp(Hz, 0.1f, 20.f);
-		const float Damping = FMath::Clamp(Follow.DampingRatio, 0.1f, 3.f);
-		// 引擎弹簧使用指数近似，低帧率和高频率下细分步长，避免大步长导致失稳。
-		const float Time = FMath::Clamp(Dt, 0.f, 0.25f);
-		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Time * UE_TWO_PI * Frequency));
-		double Step = 0.;
-		for (int32 Index = 0; Index < Steps; ++Index)
-		{
-			FMath::SpringDamper(Step, Velocity, Error, 0., Time / Steps, Frequency, Damping);
-		}
-		return Step;
+		Velocity = FVector::ZeroVector;
+		return FVector::ZeroVector;
 	}
+	// 速度积分的剩余行程不超过死区半径，并限制在实际目标周围，防止急停后反向追赶。
+	Velocity = Velocity.GetClampedToMaxSize(Dead * Decay);
+	const double Alpha = FollowAlpha(DeadZoneDecaySpeed, Dt);
+	const FVector Step = Velocity * (Alpha / Decay);
+	Velocity *= 1. - Alpha;
+	if ((Delta - Step).SizeSquared() > Dead * Dead)
+	{
+		Velocity = FVector::ZeroVector;
+		return Delta - (Delta - Step).GetClampedToMaxSize(Dead);
+	}
+	return Step;
+}
 
-	bool ChangedComposition(const FFocusFramingConfig& A, const FFocusFramingConfig& B)
+// 输入相对误差，返回这一帧的位移。旋转先取最短角差，避免在 ±180° 处绕远。
+double FFocusFollowConfig::ComputeStep(double Error, double& Velocity, float Hz,
+	float ExpSpeed, float Dt) const
+{
+	if (FMath::Abs(Error) < 1.e-6 && FMath::Abs(Velocity) < 1.e-4)
 	{
-		return A.bMirror != B.bMirror || A.CenterX != B.CenterX || A.Separation != B.Separation
-			|| A.TargetY != B.TargetY || A.TargetHeight != B.TargetHeight || A.ArmLength != B.ArmLength
-			|| A.MaxOrbit != B.MaxOrbit || A.MaxDownAngle != B.MaxDownAngle || A.MaxUpAngle != B.MaxUpAngle;
+		Velocity = 0.;
+		return 0.;
 	}
+	if (!bUseSpring)
+	{
+		Velocity = 0.;
+		return Error * FollowAlpha(ExpSpeed, Dt);
+	}
+	const float Frequency = FMath::Clamp(Hz, 0.1f, 20.f);
+	const float Damping = FMath::Clamp(DampingRatio, 0.1f, 3.f);
+	// 引擎弹簧使用指数近似，低帧率和高频率下细分步长，避免大步长导致失稳。
+	const float Time = FMath::Clamp(Dt, 0.f, 0.25f);
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt(Time * UE_TWO_PI * Frequency));
+	double Step = 0.;
+	for (int32 Index = 0; Index < Steps; ++Index)
+	{
+		FMath::SpringDamper(Step, Velocity, Error, 0., Time / Steps, Frequency, Damping);
+	}
+	return Step;
+}
+
+bool FFocusFramingConfig::HasDifferentComposition(const FFocusFramingConfig& Other) const
+{
+	return bMirror != Other.bMirror || CenterX != Other.CenterX || Separation != Other.Separation
+		|| TargetY != Other.TargetY || TargetHeight != Other.TargetHeight || ArmLength != Other.ArmLength
+		|| MaxOrbit != Other.MaxOrbit || MaxDownAngle != Other.MaxDownAngle || MaxUpAngle != Other.MaxUpAngle;
 }
 
 void FFocusVirtualTarget::Update(const FVector& Actual, const FVector2D& FrameSize, double Distance,
@@ -177,10 +174,10 @@ void FFocusVirtualTarget::Update(const FVector& Actual, const FVector2D& FrameSi
 	const FVector Delta = Actual - Location;
 	FVector XYVelocity(Velocity.X, Velocity.Y, 0.);
 	FVector ZVelocity(0., 0., Velocity.Z);
-	Location += FilterTargetDelta(FVector(Delta.X, Delta.Y, 0.), XYVelocity, Response.X,
-		DeadExtent.X, SoftExtent.X, Follow, Dt);
-	Location += FilterTargetDelta(FVector(0., 0., Delta.Z), ZVelocity, Response.Y,
-		DeadExtent.Y, SoftExtent.Y, Follow, Dt);
+	Location += Follow.FilterTargetDelta(FVector(Delta.X, Delta.Y, 0.), XYVelocity, Response.X,
+		DeadExtent.X, SoftExtent.X, Dt);
+	Location += Follow.FilterTargetDelta(FVector(0., 0., Delta.Z), ZVelocity, Response.Y,
+		DeadExtent.Y, SoftExtent.Y, Dt);
 	Velocity = XYVelocity + ZVelocity;
 }
 
@@ -313,7 +310,7 @@ void UFocusCameraModify::UpdateLockedPose(const AActor& Target, const FFocusCame
 		YawVelocity = PitchVelocity = 0.;
 		OffsetVelocity = FVector::ZeroVector;
 	}
-	if (bNewTarget || bHolding || ChangedComposition(Config, LastFraming))
+	if (bNewTarget || bHolding || Config.HasDifferentComposition(LastFraming))
 	{
 		// 先建立新构图。连续移动中也要能结束对准，避免一直追到中心。
 		AcquireTime = 1.f;
@@ -336,12 +333,12 @@ void UFocusCameraModify::UpdateLockedPose(const AActor& Target, const FFocusCame
 		}
 		else
 		{
-			Next.X += FollowStep(Excess.X, PivotVelocity.X, Follow, Follow.PositionHz, Config.BlendSpeed, Dt);
-			Next.Y += FollowStep(Excess.Y, PivotVelocity.Y, Follow, Follow.PositionHz, Config.BlendSpeed, Dt);
+			Next.X += Follow.ComputeStep(Excess.X, PivotVelocity.X, Follow.PositionHz, Config.BlendSpeed, Dt);
+			Next.Y += Follow.ComputeStep(Excess.Y, PivotVelocity.Y, Follow.PositionHz, Config.BlendSpeed, Dt);
 		}
 		if (FMath::Abs(Delta.Z) <= Height) PivotVelocity.Z = 0.;
-		else Next.Z += FollowStep(Delta.Z - FMath::Sign(Delta.Z) * Height, PivotVelocity.Z,
-			Follow, Follow.PositionHz, Config.BlendSpeed, Dt);
+		else Next.Z += Follow.ComputeStep(Delta.Z - FMath::Sign(Delta.Z) * Height, PivotVelocity.Z,
+			Follow.PositionHz, Config.BlendSpeed, Dt);
 		PivotLag = Next - Pivot;
 	}
 	else
@@ -398,7 +395,7 @@ void UFocusCameraModify::UpdateLockedPose(const AActor& Target, const FFocusCame
 		return;
 	}
 	const double YawError = FMath::FindDeltaAngleDegrees(VisualRotation.Yaw, Pose.Rotation.Yaw);
-	double YawStep = FollowStep(YawError, YawVelocity, Follow, Follow.YawHz, Settings.YawSpeed, Dt);
+	double YawStep = Follow.ComputeStep(YawError, YawVelocity, Follow.YawHz, Settings.YawSpeed, Dt);
 	if (Config.MaxYawRate > 0.f)
 	{
 		const double Limit = Config.MaxYawRate;
@@ -407,7 +404,7 @@ void UFocusCameraModify::UpdateLockedPose(const AActor& Target, const FFocusCame
 	}
 	VisualRotation.Yaw = FRotator::NormalizeAxis(VisualRotation.Yaw + YawStep);
 	const double PitchError = Pose.Rotation.Pitch - VisualRotation.Pitch;
-	const double PitchStep = FollowStep(PitchError, PitchVelocity, Follow, Follow.PitchHz, Settings.PitchSpeed, Dt);
+	const double PitchStep = Follow.ComputeStep(PitchError, PitchVelocity, Follow.PitchHz, Settings.PitchSpeed, Dt);
 	// 欠阻尼可回弹，但不能越过俯仰限制。从范围外的自由视角进入时仍允许平滑过渡。
 	const double Pitch = VisualRotation.Pitch + PitchStep;
 	VisualRotation.Pitch = FMath::Clamp(Pitch,
@@ -415,9 +412,9 @@ void UFocusCameraModify::UpdateLockedPose(const AActor& Target, const FFocusCame
 		FMath::Max(VisualRotation.Pitch, double(FMath::Clamp(Config.MaxUpAngle, 0.f, 80.f))));
 	if (VisualRotation.Pitch != Pitch) PitchVelocity = 0.;
 	const FVector Error = Pose.Offset - LocalOffset;
-	LocalOffset.X += FollowStep(Error.X, OffsetVelocity.X, Follow, Follow.PositionHz, Config.BlendSpeed, Dt);
-	LocalOffset.Y += FollowStep(Error.Y, OffsetVelocity.Y, Follow, Follow.PositionHz, Config.BlendSpeed, Dt);
-	LocalOffset.Z += FollowStep(Error.Z, OffsetVelocity.Z, Follow, Follow.PositionHz, Config.BlendSpeed, Dt);
+	LocalOffset.X += Follow.ComputeStep(Error.X, OffsetVelocity.X, Follow.PositionHz, Config.BlendSpeed, Dt);
+	LocalOffset.Y += Follow.ComputeStep(Error.Y, OffsetVelocity.Y, Follow.PositionHz, Config.BlendSpeed, Dt);
+	LocalOffset.Z += Follow.ComputeStep(Error.Z, OffsetVelocity.Z, Follow.PositionHz, Config.BlendSpeed, Dt);
 	// 弧线结束后再计算对准时间，长过渡不会被死区提前接管。
 	if (SwitchArc) return;
 	AcquireTime = FMath::Max(0.f, AcquireTime - Dt);
@@ -458,7 +455,7 @@ void UFocusCameraModify::UpdateFraming(const AWcPlayerCharacter& Player, float D
 	const FVector Pivot = Arm->GetComponentLocation() + Arm->TargetOffset;
 	const FRotator BaseRotation = View.Rotation;
 	const FVector BaseOffset = BaseRotation.UnrotateVector(Arm->GetUnfixedCameraPosition() - Pivot);
-	const double Blend = FollowAlpha(Config.BlendSpeed, DeltaTime);
+	const double Blend = FFocusFollowConfig::FollowAlpha(Config.BlendSpeed, DeltaTime);
 	if (!FramedPlayer.IsValid())
 	{
 		FramedPlayer = &Player;

@@ -116,7 +116,11 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	friend class FCharacterFocusTest;
+	struct FFocusAnchor;
+	static bool IsFocusCharacterAlive(const AWcCharacter* Character);
+	static const FFocusTargetConfig* GetTargetConfig(const AWcCharacter& Character);
+	static FFocusAnchor ResolveAnchor(const AWcCharacter& Character);
+
 	UPROPERTY(Transient)
 	TObjectPtr<UWidgetComponent> FocusMarker;
 

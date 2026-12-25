@@ -34,4 +34,7 @@ public:
 	void DrawPreviewAtTime(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* MeshComp, const FAnimNotifyEvent& NotifyEvent, float Time) const;
 	virtual void DrawInEditor(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* Animation, const FAnimNotifyEvent& NotifyEvent) const override;
 #endif
+
+private:
+	static UDamageShapeComponent* FindTraceManager(USkeletalMeshComponent* Mesh);
 };
