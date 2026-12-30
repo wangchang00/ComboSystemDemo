@@ -10,7 +10,8 @@
 #include "ISinglePropertyView.h"
 #include "PropertyHandle.h"
 #include "SBoneHitTree.h"
-#include "GameAnimationSample/Animation/WcBoneHitReactionConfig.h"
+#include "Widgets/Input/SSearchableComboBox.h"
+#include "GameAnimationSample/Animation/BoneHit/WcBoneHitReactionConfig.h"
 #include "Misc/AutomationTest.h"
 #include "SBoneHitPanel.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -44,6 +45,15 @@ bool FWcBoneHitEditorTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("Physics Asset pick in displayed pose"), View->Pick(Aim - Ray * 150. + FVector(2.,0.,0.), Ray))) return false;
 	if (!TestTrue(TEXT("Head contact, not origin"), Panel->Bone == Head && View->HasContact() && View->LocalContact.Size() > 1. && P.Joints.Contains(Head))) return false;
 	const auto Contact = View->LocalContact;
+	if (!TestEqual(TEXT("Picker lists the active region"), Panel->BoneOptions.Num(), 3)) return false;
+	Panel->BonePicker->SetSelectedItem(Panel->BoneOptions[1], ESelectInfo::OnNavigation);
+	TestTrue(TEXT("Keyboard navigation keeps contact until confirmed"), View->HasContact() && Panel->Bone == Head);
+	const double BeforeSwitch = P.Position;
+	Panel->SetReadingMode(true);
+	TestTrue(TEXT("Position tab preserves contact and sample"), View->HasContact() && P.Position == BeforeSwitch &&
+		Panel->ReadingText(0, 2).ToString() == FString::Printf(TEXT("%.2f"), P.Readings[0].BaseLength));
+	Panel->SetReadingMode(false);
+	TestTrue(TEXT("Rotation tab restores degrees"), Panel->ReadingText(0, 0).ToString() == FString::Printf(TEXT("%.2f"), P.Readings[0].Current));
 	const auto FirstAxis = P.Joints[Head].Axis;
 	const FVector Expected = View->Source->GetBoneTransform(Head).TransformPosition(Contact);
 	TestTrue(TEXT("Contact rebased to source pose"), View->Point.Equals(Expected, .001));
@@ -68,6 +78,8 @@ bool FWcBoneHitEditorTest::RunTest(const FString& Parameters)
 		View->IsPlaying() && P.Position == 0.);
 	View->HoldPeak();
 	Panel->SetDirection(Ray);
+	Panel->BonePicker->SetSelectedItem(Panel->BoneOptions[2], ESelectInfo::OnKeyPress);
+	TestTrue(TEXT("Confirming a picker item uses its origin"), Panel->Bone == TEXT("neck_01") && !View->HasContact());
 	Panel->PreviewBone(Head);
 	TestTrue(TEXT("Tree restores original bone-origin response"), !View->HasContact() && FMath::IsNearlyEqual(P.Readings[0].Current, Initial));
 	View->ShowOriginal(true);
@@ -117,6 +129,8 @@ bool FWcBoneHitEditorTest::RunTest(const FString& Parameters)
 	Panel->Refresh();
 	TestTrue(TEXT("Model switch preserves mappings"), Config->Regions[0].HitBones.Contains(TEXT("neck_02")) && Panel->MissingBones.IsEmpty());
 	auto& Tree = *Panel->BoneTree;
+	const auto Root = Tree.Roots[0];
+	Tree.Tree->SetItemExpansion(Root, false);
 	Tree.Filter(FText::FromString(TEXT("hand_l")));
 	if (!TestFalse(TEXT("Search keeps root"), Tree.Roots.IsEmpty())) return false;
 	auto Item = Tree.Roots[0];
@@ -133,9 +147,13 @@ bool FWcBoneHitEditorTest::RunTest(const FString& Parameters)
 	Tree.Tree->SetItemSelection(Right, true);
 	TestTrue(TEXT("Multi-selection across searches"), Tree.GetSelected().Num() == 2 && Tree.GetFilteredCount() == 1 &&
 		View->Selected.Contains(Item->Name) && View->Selected.Contains(Right->Name));
-	Tree.Tree->SetItemSelection(Item, false);
-	TestTrue(TEXT("Deselect one"), View->Selected.Num() == 1 && View->Selected.Contains(Right->Name));
+	Tree.DeselectFiltered();
+	TestTrue(TEXT("Remove only hidden selections"), Tree.GetFilteredCount() == 0 && View->Selected.Num() == 1 && View->Selected.Contains(Right->Name));
+	Tree.Filter(FText::FromString(TEXT("no_matching_bone_123")));
+	TestTrue(TEXT("No matches keeps selection"), Tree.Roots.IsEmpty() && Tree.GetFilteredCount() == 1);
 	Tree.Filter(FText::GetEmpty());
+	TestFalse(TEXT("Clearing search restores collapsed branches"), Tree.Tree->IsItemExpanded(Root));
+	Tree.Tree->SetItemExpansion(Root, true);
 	Tree.Tree->SetItemSelection(Item, true);
 	Tree.Tree->SetItemSelection(Existing, true);
 	const auto& Forearm = Config->Regions[5];
@@ -199,6 +217,7 @@ bool FWcBoneHitEditorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Mesh change clears selection"), Tree.GetSelected().IsEmpty() && View->Selected.IsEmpty());
 	Config->Regions.Reset();
 	Panel->Refresh();
+	TestTrue(TEXT("Empty config clears picker"), Panel->BoneOptions.IsEmpty());
 	TestTrue(TEXT("Empty config clears preview"), !P.Warning.IsEmpty() && P.Readings.IsEmpty() && P.Duration == 0.);
 	return true;
 }

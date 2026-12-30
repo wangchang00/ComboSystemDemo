@@ -19,6 +19,7 @@ public:
 	const TArray<FName>& GetSelected() const { return Selected; }
 	void ClearSelection() { Tree->ClearSelection(); }
 	int32 GetFilteredCount() const;
+	void DeselectFiltered();
 
 private:
 	friend class FWcBoneHitEditorTest;
@@ -26,6 +27,7 @@ private:
 	{
 		FName Name;
 		bool bVisible = false;
+		bool bExpandedBeforeSearch = true;
 		TArray<TSharedPtr<FNode>> Children;
 	};
 	using FItem = TSharedPtr<FNode>;

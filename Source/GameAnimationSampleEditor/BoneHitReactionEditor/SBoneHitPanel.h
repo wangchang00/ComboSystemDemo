@@ -2,13 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
-#include "GameAnimationSample/Animation/WcBoneHitReactionConfig.h"
+#include "GameAnimationSample/Animation/BoneHit/WcBoneHitReactionConfig.h"
 #include "Widgets/SCompoundWidget.h"
 
 class IDetailsView;
 class SBoneHitViewport;
 class SBoneHitTree;
 class ISinglePropertyView;
+class SSearchableComboBox;
 
 class SBoneHitPanel final : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 {
@@ -20,6 +21,11 @@ public:
 
 private:
 	friend class FWcBoneHitEditorTest;
+	FText Text(const TCHAR* Value) const;
+	TSharedRef<SWidget> Label(const TCHAR* Value) const;
+	TSharedRef<SWidget> Choice(const TCHAR* Value, TFunction<bool()> IsSelected, TFunction<void()> Select) const;
+	FArrayProperty* RegionsProperty() const;
+
 	TSharedRef<SWidget> Selectors();
 	TSharedRef<SWidget> ForceControls();
 	bool PickContact(FName Name, FVector Local);
@@ -39,7 +45,13 @@ private:
 	void UpdateMissingBones();
 	TSharedRef<SWidget> Transport();
 	TSharedRef<SWidget> RegionMenu();
-	TSharedRef<SWidget> BoneMenu();
+	void UpdateBoneOptions();
+	TSharedRef<SWidget> LayerMenu();
+	TSharedRef<SWidget> ReadingsPanel();
+	void SetReadingMode(bool bPosition);
+	FText ReadingText(int32 Index, int32 Column) const;
+	FSlateColor ReadingColor(int32 Index, int32 Column) const;
+	FText ReadingTip(int32 Index) const;
 	FText RegionName(int32 Index) const;
 	void SelectRegion(int32 Index);
 	void ScrollToRegion();
@@ -56,7 +68,11 @@ private:
 	TSharedPtr<ISinglePropertyView> AnimationProperty;
 	FString MissingBones;
 	FString SelectionMessage;
+	TArray<FName> CachedHitBones;
+	TArray<TSharedPtr<FString>> BoneOptions;
+	TSharedPtr<SSearchableComboBox> BonePicker;
 	TSharedPtr<SVerticalBox> Rows;
+	bool bPositionReadings = false;
 	int32 Region = 0;
 	FName Bone;
 	EHitImpact Impact = EHitImpact::Medium;

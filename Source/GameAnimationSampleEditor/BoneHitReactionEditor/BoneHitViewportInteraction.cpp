@@ -49,6 +49,12 @@ bool SBoneHitViewport::Pick(const FVector& Origin, const FVector& Ray)
 	return true;
 }
 
+FText SBoneHitViewport::ContactLabel() const
+{
+	if (!PickMessage.IsEmpty() || !bValidPoint) return HitStatus();
+	return FText::FromString(HasContact() ? TEXT("模型接触点") : TEXT("单击模型指定落点"));
+}
+
 FText SBoneHitViewport::HitStatus() const
 {
 	if (!PickMessage.IsEmpty()) return FText::FromString(PickMessage);
@@ -60,11 +66,9 @@ FText SBoneHitViewport::HitStatus() const
 		*Anchor, ForceDirection.X, ForceDirection.Y, ForceDirection.Z));
 }
 
-namespace
-{
 // Project the simulation's 3D vectors to the HUD so internal joints stay legible
 // through the mesh and the gizmo has a constant pixel width at any zoom.
-struct FHitOverlay
+struct SBoneHitViewport::FHitOverlay
 {
 	const FSceneView& View;
 	FCanvas& Canvas;
@@ -131,7 +135,6 @@ struct FHitOverlay
 		Stroke(B, B - Dir * Tip - Side * Tip * .5, Color, Width);
 	}
 };
-}
 
 void SBoneHitViewport::DrawOverlay(const FSceneView& View, FCanvas& Canvas)
 {
@@ -156,6 +159,12 @@ void SBoneHitViewport::DrawOverlay(const FSceneView& View, FCanvas& Canvas)
 			if (Parent == INDEX_NONE || (!bPicked && !bShowBones && !bAffected)) continue;
 			const FLinearColor Color = bAffected && Row->bAtLimit ? FLinearColor::Red :
 				bPicked ? Gold : bAffected ? FLinearColor(.1f, 1.f, .55f) : FLinearColor(.48f, .65f, .9f);
+			// 根到骨盆的辅助骨段横穿腿部，常规预览只标出关节。显示完整骨架时保留连线。
+			if (!bShowBones && Ref.GetParentIndex(Parent) == INDEX_NONE)
+			{
+				Draw.Dot(Pose[Index].GetLocation(), Color, 4.f);
+				continue;
+			}
 			Draw.Line(Pose[Parent].GetLocation(), Pose[Index].GetLocation(), Color,
 				bPicked ? 3.f : bAffected ? 2.f : 1.f);
 		}

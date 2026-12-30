@@ -45,6 +45,10 @@ bool FWcBoneHitReactionTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("Neck and spine follow"), Direct.Num() == 4 && Direct.Contains(Head))) return false;
 	const FVector First = Direct.FindRef(Head);
 	TestTrue(TEXT("Head moved"), First.Size() > 0.05);
+	Calc.SampleAtTime(2., Config.MaxBoneAngle, Rotations);
+	TestTrue(TEXT("Read-only sample after recovery is empty"), Direct.IsEmpty());
+	Calc.SampleAtTime(1.03, Config.MaxBoneAngle, Rotations);
+	TestTrue(TEXT("Preview can scrub back without losing impulses"), Direct.FindRef(Head, FVector::ZeroVector).Equals(First));
 	Calc.AddHit(Mesh, Config, Head, Point, Force, EHitImpact::Medium, 1.);
 	Calc.Sample(1.03, 90.f, Rotations);
 	TestTrue(TEXT("Overlapping hits add"), Direct.FindRef(Head).Equals(First * 2.0));
@@ -237,7 +241,42 @@ bool FWcBoneHitReactionTest::RunTest(const FString& Parameters)
 	World->TimeSeconds += .03;
 	Victim->BoneHitReactionComponent->GetPoseSnapshot(Rotations);
 	TestTrue(TEXT("Accepted hit reaches local pose snapshot"), Direct.Contains(Head));
-	Victim->BoneHitReactionComponent->ResetReactions();
+	const FVector NormalAt30ms = Direct.FindRef(Head, FVector::ZeroVector);
+	auto& Reaction = *Victim->BoneHitReactionComponent;
+	Reaction.ResetReactions();
+	TestFalse(TEXT("Character time is the default"), Reaction.bUseWorldTime);
+	TestFalse(TEXT("Reset stops the clock tick"), Reaction.IsComponentTickEnabled());
+
+	// 不采样动画的两帧分别按 0.5 和 0.25 倍速运行，共推进 30 ms。
+	Victim->CustomTimeDilation = .5f;
+	Victim->DamageHitProcessComponent->ProcessHit(Context);
+	TestTrue(TEXT("Hit starts the clock tick"), Reaction.IsComponentTickEnabled());
+	World->TimeSeconds += .04;
+	Reaction.TickComponent(.02f, LEVELTICK_All, &Reaction.PrimaryComponentTick);
+	Victim->CustomTimeDilation = .25f;
+	World->TimeSeconds += .04;
+	Reaction.TickComponent(.01f, LEVELTICK_All, &Reaction.PrimaryComponentTick);
+	Reaction.GetPoseSnapshot(Rotations);
+	TestTrue(TEXT("Character time integrates changing dilation across skipped poses"),
+		Direct.FindRef(Head, FVector::ZeroVector).Equals(NormalAt30ms, 1.e-6));
+	Victim->CustomTimeDilation = 0.f;
+	World->TimeSeconds += .4;
+	Reaction.GetPoseSnapshot(Rotations);
+	TestTrue(TEXT("Frozen character keeps its pose"), Direct.FindRef(Head, FVector::ZeroVector).Equals(NormalAt30ms, 1.e-6));
+	Reaction.bUseWorldTime = true;
+	Reaction.GetPoseSnapshot(Rotations);
+	TestTrue(TEXT("Switching clocks in the same frame preserves the pose"),
+		Direct.FindRef(Head, FVector::ZeroVector).Equals(NormalAt30ms, 1.e-6));
+	World->TimeSeconds += .4;
+	Reaction.TickComponent(0.f, LEVELTICK_All, &Reaction.PrimaryComponentTick);
+	TestFalse(TEXT("World time finishes the reaction even on a frozen character"), Reaction.IsComponentTickEnabled());
+	Victim->DamageHitProcessComponent->ProcessHit(Context);
+	World->TimeSeconds += .03;
+	Reaction.GetPoseSnapshot(Rotations);
+	TestTrue(TEXT("World time ignores character dilation"), Direct.FindRef(Head, FVector::ZeroVector).Equals(NormalAt30ms, 1.e-6));
+	Reaction.ResetReactions();
+	Victim->CustomTimeDilation = 1.f;
+	Reaction.bUseWorldTime = false;
 	Victim->DamageHitProcessComponent->bInvulnerable = true;
 	Victim->DamageHitProcessComponent->ProcessHit(Context);
 	World->TimeSeconds += .03;

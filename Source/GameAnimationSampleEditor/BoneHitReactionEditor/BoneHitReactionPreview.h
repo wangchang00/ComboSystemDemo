@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameAnimationSample/Animation/WcBoneHitReactionCaculate.h"
+#include "GameAnimationSample/Animation/BoneHit/WcBoneHitReactionCaculate.h"
 
 struct FWcHitBoneReading
 {
@@ -28,7 +28,7 @@ struct FWcHitBoneReading
 	bool bMissing = false;
 };
 
-// One immutable hit. Seek samples a copy because the runtime calculator removes expired impulses.
+// 预览持有一次命中，拖动时间轴和峰值测量共用同一组只读冲量。
 struct FWcBoneHitPreview
 {
 	static int32 FindRegion(const USkeletalMesh* Mesh, const UWcBoneHitReactionConfig& Config, FName Bone);

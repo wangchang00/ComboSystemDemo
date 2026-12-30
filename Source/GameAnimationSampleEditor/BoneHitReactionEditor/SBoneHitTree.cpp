@@ -2,6 +2,7 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 
 void SBoneHitTree::Construct(const FArguments& Args)
@@ -15,6 +16,12 @@ void SBoneHitTree::Construct(const FArguments& Args)
 		[
 			SNew(SSearchBox).HintText(FText::FromString(TEXT("搜索骨骼")))
 			.OnTextChanged(this, &SBoneHitTree::Filter)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(8, 4)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Visibility_Lambda([this] { return Roots.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Text_Lambda([this] { return FText::FromString(Model.IsValid() ? TEXT("没有匹配的骨骼") : TEXT("请先选择预览模型")); })
 		]
 		+ SVerticalBox::Slot().FillHeight(1)
 		[
@@ -37,6 +44,17 @@ void SBoneHitTree::Construct(const FArguments& Args)
 				})
 				.OnMouseButtonDoubleClick_Lambda([this](FItem Item) { OnPreview.ExecuteIfBound(Item->Name); })
 		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(6, 2)
+		[
+			SNew(SButton).HAlign(HAlign_Center)
+			.Visibility_Lambda([this] { return GetFilteredCount() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.ToolTipText(FText::FromString(TEXT("隐藏的选中项也参与批量操作。单击将它们移出选择，保留搜索结果中的选中项。")))
+			.OnClicked_Lambda([this] { DeselectFiltered(); return FReply::Handled(); })
+			[
+				SNew(STextBlock).ColorAndOpacity(FLinearColor(1.f, .65f, .22f))
+				.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("取消选中隐藏的 %d 根骨骼"), GetFilteredCount())); })
+			]
+		]
 	];
 }
 
@@ -44,7 +62,7 @@ TSharedRef<ITableRow> SBoneHitTree::MakeRow(FItem Item, const TSharedRef<STableV
 {
 	return SNew(STableRow<FItem>, Owner).Padding(FMargin(0, 2))
 		.ToolTipText(FText::FromName(Item->Name))
-		[SNew(STextBlock).Text(FText::FromName(Item->Name)).HighlightText_Lambda([this] { return Search; })];
+		[SNew(STextBlock).Text(FText::FromName(Item->Name)).OverflowPolicy(ETextOverflowPolicy::Ellipsis).HighlightText_Lambda([this] { return Search; })];
 }
 
 void SBoneHitTree::SetModel(USkeletalMesh* InModel)
@@ -74,15 +92,26 @@ int32 SBoneHitTree::GetFilteredCount() const
 	return Count;
 }
 
+void SBoneHitTree::DeselectFiltered()
+{
+	const auto Hidden = Tree->GetSelectedItems().FilterByPredicate([](const FItem& Item) { return !Item->bVisible; });
+	if (!Hidden.IsEmpty()) Tree->SetItemSelection(Hidden, false);
+}
+
 void SBoneHitTree::Filter(const FText& Text)
 {
-	Search = Text;
+	const FString Term = Text.ToString().TrimStartAndEnd();
+	if (Search.IsEmpty() && !Term.IsEmpty())
+	{
+		// 搜索期间自动展开父链。只在首次输入时记住用户的折叠状态。
+		for (const auto& Node : Nodes) Node->bExpandedBeforeSearch = Tree->IsItemExpanded(Node);
+	}
+	Search = FText::FromString(Term);
 	Tree->ClearExpandedItems();
 	Roots.Reset();
 	if (Model.IsValid())
 	{
 		const auto& Ref = Model->GetRefSkeleton();
-		const FString Term = Search.ToString().TrimStartAndEnd();
 		// Keep Slate item identity when filtering so Ctrl-click works across searches.
 		for (auto& Node : Nodes)
 		{
@@ -101,7 +130,7 @@ void SBoneHitTree::Filter(const FText& Text)
 			if (!Nodes[Index]->bVisible) continue;
 			const int32 Parent = Ref.GetParentIndex(Index);
 			(Parent == INDEX_NONE ? Roots : Nodes[Parent]->Children).Add(Nodes[Index]);
-			Tree->SetItemExpansion(Nodes[Index], true);
+			Tree->SetItemExpansion(Nodes[Index], !Term.IsEmpty() || Nodes[Index]->bExpandedBeforeSearch);
 		}
 	}
 	Tree->RequestTreeRefresh();

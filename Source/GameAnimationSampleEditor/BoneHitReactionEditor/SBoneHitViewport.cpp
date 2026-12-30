@@ -2,7 +2,7 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
-#include "GameAnimationSample/Animation/WcBoneHitReactionConfig.h"
+#include "GameAnimationSample/Animation/BoneHit/WcBoneHitReactionConfig.h"
 #include "SceneManagement.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -19,6 +19,20 @@ public:
 	{
 		FEditorViewportClient::DrawCanvas(InViewport, View, Canvas);
 		if (auto Owner = OwnerWidget.Pin()) Owner->DrawOverlay(View, Canvas);
+	}
+	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override
+	{
+		// 只在视口拥有焦点时处理快捷键，避免拦截搜索框、数值输入和编辑器组合键。
+		if (EventArgs.Event == IE_Pressed && !IsAltPressed() && !IsCtrlPressed() && !IsShiftPressed())
+		{
+			if (const auto Owner = OwnerWidget.Pin())
+			{
+				if (EventArgs.Key == EKeys::SpaceBar) { Owner->TogglePlay(); return true; }
+				if (EventArgs.Key == EKeys::Home) { Owner->HoldPeak(); return true; }
+				if (EventArgs.Key == EKeys::F) { Owner->Frame(); return true; }
+			}
+		}
+		return FEditorViewportClient::InputKey(EventArgs);
 	}
 	virtual void ProcessClick(FSceneView& View, HHitProxy* Proxy, FKey Key, EInputEvent Event, uint32 X, uint32 Y) override
 	{

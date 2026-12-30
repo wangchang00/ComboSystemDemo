@@ -30,7 +30,7 @@ public:
 		ComboAssetCategory = AssetTools.RegisterAdvancedAssetCategory(TEXT("GameAnimationSample"), NSLOCTEXT("ComboSystem", "AssetCategory", "Game Animation Sample"));
 
 		RegisterAssetTypeAction(AssetTools, MakeShared<FAssetTypeActions_ComboSystemAsset>(ComboAssetCategory));
-		RegisterAssetTypeAction(AssetTools, MakeBoneHitReactionAssetActions(ComboAssetCategory));
+		RegisterAssetTypeAction(AssetTools, MakeShared<FAssetTypeActions_BoneHitReaction>(ComboAssetCategory));
 		GraphNodeFactory = MakeShared<FComboSystemGraphNodeFactory>();
 		FEdGraphUtilities::RegisterVisualNodeFactory(GraphNodeFactory);
 

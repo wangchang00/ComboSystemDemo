@@ -25,6 +25,8 @@ public:
 	void SetContact(FName Name = NAME_None, FVector Local = FVector::ZeroVector);
 	bool HasContact() const { return !ContactBone.IsNone(); }
 	FText HitStatus() const;
+	FText ContactLabel() const;
+	bool HasPickWarning() const { return !PickMessage.IsEmpty(); }
 	void DrawOverlay(const FSceneView& View, FCanvas& Canvas);
 	bool bShowPoint = true;
 	bool bShowDirection = true;
@@ -32,8 +34,8 @@ public:
 	bool bShowAxes = false;
 	bool bShowAngles = false;
 	bool bShowAffected = true;
-	bool bShowInheritance = true;
-	bool bShowPosition = true;
+	bool bShowInheritance = false;
+	bool bShowPosition = false;
 	void UpdateHit(const UWcBoneHitReactionConfig& Config, int32 Index, FName Bone, FVector Force, EHitImpact Impact);
 	void Scrub(double Seconds);
 	void HoldPeak(FName Bone = NAME_None);
@@ -49,6 +51,7 @@ public:
 
 private:
 	friend class FWcBoneHitEditorTest;
+	struct FHitOverlay;
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual FReply OnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 	virtual FReply OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override;

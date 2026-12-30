@@ -79,6 +79,9 @@ class GAMEANIMATIONSAMPLE_API UWcBoneHitReactionConfig : public UDataAsset
 public:
 	UWcBoneHitReactionConfig();
 
+	/** 从实际命中骨骼开始向根查找，预览与运行时使用相同的匹配顺序。 */
+	int32 FindRegion(const USkeletalMesh* Mesh, FName Bone) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="骨骼受击", meta=(DisplayName="冲击等级倍率"))
 	TMap<EHitImpact, float> ImpactScales;
 

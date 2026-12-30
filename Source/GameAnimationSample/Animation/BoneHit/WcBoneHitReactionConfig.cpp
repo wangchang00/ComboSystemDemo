@@ -1,5 +1,20 @@
 #include "WcBoneHitReactionConfig.h"
 
+#include "Engine/SkeletalMesh.h"
+
+int32 UWcBoneHitReactionConfig::FindRegion(const USkeletalMesh* Mesh, FName Bone) const
+{
+	if (!Mesh) return INDEX_NONE;
+	const auto& Ref = Mesh->GetRefSkeleton();
+	for (int32 Id = Ref.FindBoneIndex(Bone); Id != INDEX_NONE; Id = Ref.GetParentIndex(Id))
+	{
+		const FName Parent = Ref.GetBoneName(Id);
+		const int32 Index = Regions.IndexOfByPredicate([Parent](const auto& R) { return R.HitBones.Contains(Parent); });
+		if (Index != INDEX_NONE) return Index;
+	}
+	return INDEX_NONE;
+}
+
 UWcBoneHitReactionConfig::UWcBoneHitReactionConfig()
 {
 #if WITH_EDITORONLY_DATA

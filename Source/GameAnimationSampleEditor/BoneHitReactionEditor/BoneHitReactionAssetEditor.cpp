@@ -1,16 +1,11 @@
 #include "BoneHitReactionAssetEditor.h"
 
-#include "AssetTypeActions_Base.h"
-#include "GameAnimationSample/Animation/WcBoneHitReactionConfig.h"
+#include "GameAnimationSample/Animation/BoneHit/WcBoneHitReactionConfig.h"
 #include "SBoneHitPanel.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Widgets/Docking/SDockTab.h"
 
-namespace WcHitEditor
-{
-static const FName TabId(TEXT("WcBoneHitReaction.Preview"));
-
-class FToolkit final : public FAssetEditorToolkit
+class FWcBoneHitReactionToolkit final : public FAssetEditorToolkit
 {
 public:
 	void Open(UWcBoneHitReactionConfig* Config, TSharedPtr<IToolkitHost> Host)
@@ -29,7 +24,7 @@ public:
 	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& Manager) override
 	{
 		FAssetEditorToolkit::RegisterTabSpawners(Manager);
-		Manager->RegisterTabSpawner(TabId, FOnSpawnTab::CreateSP(this, &FToolkit::Spawn)).SetDisplayName(GetBaseToolkitName());
+		Manager->RegisterTabSpawner(TabId, FOnSpawnTab::CreateSP(this, &FWcBoneHitReactionToolkit::Spawn)).SetDisplayName(GetBaseToolkitName());
 	}
 	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& Manager) override
 	{
@@ -38,6 +33,7 @@ public:
 	}
 
 private:
+	inline static const FName TabId{TEXT("WcBoneHitReaction.Preview")};
 	TSharedRef<SDockTab> Spawn(const FSpawnTabArgs&)
 	{
 		return SNew(SDockTab)[SNew(SBoneHitPanel, Asset.Get())];
@@ -45,27 +41,15 @@ private:
 	TWeakObjectPtr<UWcBoneHitReactionConfig> Asset;
 };
 
-class FActions final : public FAssetTypeActions_Base
+UClass* FAssetTypeActions_BoneHitReaction::GetSupportedClass() const
 {
-public:
-	explicit FActions(uint32 InCategory) : Category(InCategory) {}
-	virtual FText GetName() const override { return FText::FromString(TEXT("骨骼受击配置")); }
-	virtual FColor GetTypeColor() const override { return FColor(38, 163, 184); }
-	virtual UClass* GetSupportedClass() const override { return UWcBoneHitReactionConfig::StaticClass(); }
-	virtual uint32 GetCategories() override { return Category; }
-	virtual void OpenAssetEditor(const TArray<UObject*>& Objects, TSharedPtr<IToolkitHost> Host) override
-	{
-		for (UObject* Object : Objects)
-		{
-			if (auto* Config = Cast<UWcBoneHitReactionConfig>(Object)) MakeShared<FToolkit>()->Open(Config, Host);
-		}
-	}
-private:
-	uint32 Category;
-};
+	return UWcBoneHitReactionConfig::StaticClass();
 }
 
-TSharedRef<IAssetTypeActions> MakeBoneHitReactionAssetActions(uint32 Category)
+void FAssetTypeActions_BoneHitReaction::OpenAssetEditor(const TArray<UObject*>& Objects, TSharedPtr<IToolkitHost> Host)
 {
-	return MakeShared<WcHitEditor::FActions>(Category);
+	for (UObject* Object : Objects)
+	{
+		if (auto* Config = Cast<UWcBoneHitReactionConfig>(Object)) MakeShared<FWcBoneHitReactionToolkit>()->Open(Config, Host);
+	}
 }

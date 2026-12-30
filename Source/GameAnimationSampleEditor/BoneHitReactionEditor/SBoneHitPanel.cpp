@@ -18,39 +18,40 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SSearchableComboBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
-namespace WcHitPanel
-{
-static FText Text(const TCHAR* Value) { return FText::FromString(Value); }
+FText SBoneHitPanel::Text(const TCHAR* Value) const { return FText::FromString(Value); }
 
-static TSharedRef<SWidget> Label(const TCHAR* Value)
+TSharedRef<SWidget> SBoneHitPanel::Label(const TCHAR* Value) const
 {
 	return SNew(STextBlock).Text(Text(Value)).ColorAndOpacity(FSlateColor::UseSubduedForeground());
 }
 
-static TSharedRef<SWidget> Choice(const TCHAR* Value, TFunction<bool()> IsSelected, TFunction<void()> Select)
+TSharedRef<SWidget> SBoneHitPanel::Choice(const TCHAR* Value, TFunction<bool()> IsSelected, TFunction<void()> Select) const
 {
 	return SNew(SCheckBox)
 		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+		.Padding(FMargin(3, 3)).HAlign(HAlign_Center)
 		.IsChecked_Lambda([IsSelected] { return IsSelected() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 		.OnCheckStateChanged_Lambda([Select](ECheckBoxState) { Select(); })
 		[ SNew(STextBlock).Text(Text(Value)).Justification(ETextJustify::Center) ];
 }
 
-static FArrayProperty* RegionsProperty()
+FArrayProperty* SBoneHitPanel::RegionsProperty() const
 {
 	return FindFProperty<FArrayProperty>(UWcBoneHitReactionConfig::StaticClass(),
 		GET_MEMBER_NAME_CHECKED(UWcBoneHitReactionConfig, Regions));
 }
-}
 
 void SBoneHitPanel::Construct(const FArguments&, UWcBoneHitReactionConfig* InConfig)
 {
-	using namespace WcHitPanel;
 	Config = InConfig;
 	FDetailsViewArgs Args;
 	Args.bHideSelectionTip = true;
@@ -66,53 +67,31 @@ void SBoneHitPanel::Construct(const FArguments&, UWcBoneHitReactionConfig* InCon
 	View->OnDirection.BindSP(this, &SBoneHitPanel::SetDirection);
 	ChildSlot
 	[
-		SNew(SSplitter)
-		+ SSplitter::Slot().Value(.19f)
+		SNew(SSplitter).PhysicalSplitterHandleSize(5.f).HitDetectionSplitterHandleSize(8.f)
+		+ SSplitter::Slot().Value(.245f).MinSize(240.f)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(6, 4)[PreviewSettings()]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SExpandableArea).AreaTitle(Text(TEXT("预览姿势")))
+				.HeaderPadding(FMargin(8, 6)).Padding(FMargin(8, 2))
+				.BodyContent()[PreviewSettings()]
+			]
 			+ SVerticalBox::Slot().FillHeight(1)[SkeletonPanel()]
 		]
-		+ SSplitter::Slot().Value(.48f)
+		+ SSplitter::Slot().Value(.415f).MinSize(390.f)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(6)[Selectors()]
+			+ SVerticalBox::Slot().AutoHeight().Padding(6, 4)[Selectors()]
 			+ SVerticalBox::Slot().FillHeight(1)[View.ToSharedRef()]
 			+ SVerticalBox::Slot().AutoHeight().Padding(8, 4)[ForceControls()]
-			+ SVerticalBox::Slot().AutoHeight().Padding(8, 6)[Transport()]
+			+ SVerticalBox::Slot().AutoHeight().Padding(8, 0, 8, 6)[Transport()]
 		]
-		+ SSplitter::Slot().Value(.33f)
+		+ SSplitter::Slot().Value(.34f).MinSize(330.f)
 		[
 			SNew(SSplitter).Orientation(Orient_Vertical)
-			+ SSplitter::Slot().Value(.63f)[Details.ToSharedRef()]
-			+ SSplitter::Slot().Value(.37f)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(8, 5)
-				[
-					SNew(STextBlock).Text(Text(TEXT("骨骼旋转   ·   点击骨骼定格到自身峰值")))
-						.Font(FAppStyle::GetFontStyle("NormalFontBold"))
-						.ToolTipText(Text(TEXT("自身为直接受击角度，继承为父级旋转保留量，补偿为本级抵消角度，合成为含自身贡献的最终姿势角差。各列是三维角度大小，不能直接相加。")))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(8, 0)
-				[
-					SNew(STextBlock).ColorAndOpacity(FLinearColor(1.f,.18f,.15f))
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-					.Visibility_Lambda([this] { return MissingBones.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
-					.Text_Lambda([this] { return FText::FromString(MissingBones); })
-					.ToolTipText_Lambda([this] { return FText::FromString(MissingBones); })
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(8, 0)
-				[
-					SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(FLinearColor(1.f, .55f, .15f))
-					.Visibility_Lambda([this] { return View->GetPreview().Warning.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
-					.Text_Lambda([this] { return FText::FromString(View->GetPreview().Warning); })
-				]
-				+ SVerticalBox::Slot().FillHeight(1)
-				[
-					SNew(SScrollBox) + SScrollBox::Slot()[SAssignNew(Rows, SVerticalBox)]
-				]
-			]
+			+ SSplitter::Slot().Value(.62f).MinSize(140.f)[Details.ToSharedRef()]
+			+ SSplitter::Slot().Value(.38f).MinSize(108.f)[ReadingsPanel()]
 		]
 	];
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SBoneHitPanel::OnChanged);
@@ -154,18 +133,23 @@ TSharedRef<SWidget> SBoneHitPanel::RegionMenu()
 	return Menu.MakeWidget();
 }
 
-TSharedRef<SWidget> SBoneHitPanel::BoneMenu()
+void SBoneHitPanel::UpdateBoneOptions()
 {
-	FMenuBuilder Menu(true, nullptr);
-	if (Config.IsValid() && Config->Regions.IsValidIndex(Region))
+	// 仅在映射变化时更新列表，调参数或改变来向不会丢失当前搜索项。
+	const bool bValidRegion = Config.IsValid() && Config->Regions.IsValidIndex(Region);
+	if (bValidRegion && CachedHitBones == Config->Regions[Region].HitBones) return;
+	BonePicker->ClearSelection();
+	CachedHitBones.Reset();
+	if (bValidRegion) CachedHitBones = Config->Regions[Region].HitBones;
+	BoneOptions.Reset();
+	TSet<FName> Seen;
+	for (const FName Name : CachedHitBones)
 	{
-		for (const FName Name : Config->Regions[Region].HitBones)
-		{
-			Menu.AddMenuEntry(FText::FromName(Name), FText(), FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSPLambda(this, [this, Name] { View->SetContact(); Bone = Name; Refresh(); })));
-		}
+		if (Name.IsNone() || Seen.Contains(Name)) continue;
+		Seen.Add(Name);
+		BoneOptions.Add(MakeShared<FString>(Name.ToString()));
 	}
-	return Menu.MakeWidget();
+	BonePicker->RefreshOptions();
 }
 
 void SBoneHitPanel::SelectRegion(int32 Index)
@@ -181,7 +165,7 @@ void SBoneHitPanel::SelectRegion(int32 Index)
 void SBoneHitPanel::ScrollToRegion()
 {
 	if (!Config.IsValid() || !Config->Regions.IsValidIndex(Region)) return;
-	auto* Array = WcHitPanel::RegionsProperty();
+	auto* Array = RegionsProperty();
 	FPropertyPath Path;
 	Path.AddProperty(FPropertyInfo(Array));
 	Path.AddProperty(FPropertyInfo(Array->Inner, Region));
@@ -191,7 +175,7 @@ void SBoneHitPanel::ScrollToRegion()
 void SBoneHitPanel::OnChanged(UObject* Object, FPropertyChangedEvent& Change)
 {
 	if (Object != Config.Get() || !Config.IsValid()) return;
-	const int32 Index = Change.GetArrayIndex(WcHitPanel::RegionsProperty());
+	const int32 Index = Change.GetArrayIndex(RegionsProperty());
 	if (Config->Regions.IsValidIndex(Index)) Region = Index;
 	Refresh();
 }
@@ -212,13 +196,13 @@ void SBoneHitPanel::Refresh()
 		}
 	}
 	else Bone = NAME_None;
+	UpdateBoneOptions();
 	View->UpdateHit(*Config, Region, Bone, Direction, Impact);
 	PopulateRows();
 }
 
 TSharedRef<SWidget> SBoneHitPanel::Selectors()
 {
-	using namespace WcHitPanel;
 	// The driver mesh faces +Y. Directions name the attacker's side, not the push vector.
 	auto Forces = SNew(SUniformGridPanel).SlotPadding(FMargin(1));
 	int32 Column = 0;
@@ -250,17 +234,45 @@ TSharedRef<SWidget> SBoneHitPanel::Selectors()
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Label(TEXT("部位"))]
-		+ SHorizontalBox::Slot().FillWidth(1)[SNew(SComboButton).OnGetMenuContent(this, &SBoneHitPanel::RegionMenu)
-			.ButtonContent()[SNew(STextBlock).Text_Lambda([this] { return RegionName(Region); })]]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[Label(TEXT("命中骨骼"))]
-		+ SHorizontalBox::Slot().FillWidth(1)[SNew(SComboButton).OnGetMenuContent(this, &SBoneHitPanel::BoneMenu)
-			.ToolTipText(Text(TEXT("在此选择骨骼将使用骨骼原点。单击模型可指定碰撞接触点。")))
-			.ButtonContent()[SNew(STextBlock).Text_Lambda([this] { return FText::FromName(Bone); })]]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0).VAlign(VAlign_Center)
-		[SNew(SCheckBox).OnCheckStateChanged_Lambda([this](ECheckBoxState State) { View->ShowOriginal(State == ECheckBoxState::Checked); })
-			[SNew(STextBlock).Text(Text(TEXT("原始姿势")))]]
-		+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(Text(TEXT("重置视角")))
-			.OnClicked_Lambda([this] { View->Frame(); return FReply::Handled(); })]
+		+ SHorizontalBox::Slot().FillWidth(1)
+		[
+			SNew(SComboButton).OnGetMenuContent(this, &SBoneHitPanel::RegionMenu)
+			.IsEnabled_Lambda([this] { return Config.IsValid() && !Config->Regions.IsEmpty(); })
+			.ButtonContent()[SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.Text_Lambda([this] { return RegionName(Region); })
+				.ToolTipText_Lambda([this] { return RegionName(Region); })]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 5, 0)[Label(TEXT("命中"))]
+		+ SHorizontalBox::Slot().FillWidth(1.35f)
+		[
+			SAssignNew(BonePicker, SSearchableComboBox)
+			.OptionsSource(&BoneOptions).MaxListHeight(300.f).bAlwaysSelectItem(true)
+			.SearchVisibility(EVisibility::Visible)
+			.IsEnabled_Lambda([this] { return !BoneOptions.IsEmpty(); })
+			.OnGenerateWidget_Lambda([](TSharedPtr<FString> Name)
+			{
+				return SNew(STextBlock).Text(FText::FromString(*Name));
+			})
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FString> Name, ESelectInfo::Type How)
+			{
+				if (How == ESelectInfo::OnNavigation || !Name || !BoneOptions.Contains(Name)) return;
+				View->SetContact();
+				Bone = FName(**Name);
+				SelectionMessage.Reset();
+				Refresh();
+			})
+			[
+				SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.Text_Lambda([this] { return Bone.IsNone() ? Text(TEXT("未配置")) : FText::FromName(Bone); })
+				.ToolTipText_Lambda([this] { return FText::FromString(Bone.ToString() + TEXT("\n输入名称搜索，回车选用骨骼原点。单击模型可指定接触点。")); })
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)
+		[
+			SNew(SComboButton).OnGetMenuContent(this, &SBoneHitPanel::LayerMenu)
+			.ToolTipText(Text(TEXT("设置视口中的命中标记、受力和继承图层")))
+			.ButtonContent()[SNew(STextBlock).Text(Text(TEXT("图层")))]
+		]
 	]
 	+ SVerticalBox::Slot().AutoHeight()
 	[
@@ -294,11 +306,37 @@ void SBoneHitPanel::SetDirection(FVector Value)
 
 TSharedRef<SWidget> SBoneHitPanel::ForceControls()
 {
-	using namespace WcHitPanel;
-	auto Toggles = SNew(SHorizontalBox);
-	auto Toggle = [&](const TCHAR* Name, const TCHAR* Tip, FLinearColor Color, bool SBoneHitViewport::* Field)
+	return SNew(SHorizontalBox)
+	+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+	[
+		SNew(SCheckBox).OnCheckStateChanged_Lambda([this](ECheckBoxState State) { View->ShowOriginal(State == ECheckBoxState::Checked); })
+		.ToolTipText(Text(TEXT("叠加半透明的受击前姿势")))
+		[SNew(STextBlock).Text(Text(TEXT("原始姿势")))]
+	]
+	+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+	[
+		SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.Text(View.Get(), &SBoneHitViewport::ContactLabel)
+		.ToolTipText(View.Get(), &SBoneHitViewport::HitStatus)
+		.ColorAndOpacity_Lambda([this] { return View->HasPickWarning() ? FSlateColor(FLinearColor(1.f,.55f,.15f)) : FSlateColor::UseSubduedForeground(); })
+	]
+	+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0)
+	[SNew(SButton).ContentPadding(FMargin(6, 3)).Text(Text(TEXT("还原原点")))
+		.IsEnabled_Lambda([this] { return View->HasContact() || View->HasPickWarning(); })
+		.ToolTipText(Text(TEXT("清除接触偏移，使用当前骨骼原点")))
+		.OnClicked_Lambda([this] { View->SetContact(); Refresh(); return FReply::Handled(); })]
+	+ SHorizontalBox::Slot().AutoWidth()
+	[SNew(SButton).ContentPadding(FMargin(6, 3)).Text(Text(TEXT("重置视角")))
+		.ToolTipText(Text(TEXT("让模型回到画面中央（视口内按 F）")))
+		.OnClicked_Lambda([this] { View->Frame(); return FReply::Handled(); })];
+}
+
+TSharedRef<SWidget> SBoneHitPanel::LayerMenu()
+{
+	auto Toggles = SNew(SVerticalBox);
+	auto Toggle = [&](const TCHAR* Name, const TCHAR* Tip, FLinearColor Tint, bool SBoneHitViewport::* Field)
 	{
-		Toggles->AddSlot().AutoWidth().Padding(0, 0, 9, 0)
+		Toggles->AddSlot().AutoHeight().Padding(6, 3)
 		[
 			SNew(SCheckBox).ToolTipText(Text(Tip))
 			.IsChecked_Lambda([this, Field] { return (*View).*Field ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
@@ -307,7 +345,7 @@ TSharedRef<SWidget> SBoneHitPanel::ForceControls()
 				(*View).*Field = State == ECheckBoxState::Checked;
 				View->RefreshViewport();
 			})
-			[SNew(STextBlock).Text(Text(Name)).ColorAndOpacity(Color)]
+			[SNew(STextBlock).Text(Text(Name)).ColorAndOpacity(Tint)]
 		];
 	};
 	Toggle(TEXT("命中点"), TEXT("黄点为基础姿势上的接触位置"), FLinearColor(1.f,.76f,.12f), &SBoneHitViewport::bShowPoint);
@@ -318,24 +356,21 @@ TSharedRef<SWidget> SBoneHitPanel::ForceControls()
 	Toggle(TEXT("受影响"), TEXT("绿色为受影响骨骼，当前帧达到上限时标红"), FLinearColor(.22f,.93f,.61f), &SBoneHitViewport::bShowAffected);
 	Toggle(TEXT("继承"), TEXT("青色为旋转，橙色为位置，白锁为完全锁定。菱形表示部分继承。"), FLinearColor(.22f,.85f,1.f), &SBoneHitViewport::bShowInheritance);
 	Toggle(TEXT("位置补偿"), TEXT("虚线指向补偿前位置，橙色箭头表示补偿。骨段拉长时标红，缩短时标蓝。"), FLinearColor(1.f,.57f,.17f), &SBoneHitViewport::bShowPosition);
-	return SNew(SVerticalBox)
-	+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)[Toggles]
-	+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+	return SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder")).Padding(6)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-		[SNew(STextBlock).Text(View.Get(), &SBoneHitViewport::HitStatus).AutoWrapText(true)]
-		+ SHorizontalBox::Slot().AutoWidth()
-		[SNew(SButton).Text(Text(TEXT("还原骨骼原点")))
-			.OnClicked_Lambda([this] { View->SetContact(); Refresh(); return FReply::Handled(); })]
-	]
-	+ SVerticalBox::Slot().AutoHeight()
-	[Label(TEXT("单击模型指定命中点   ·   拖动红色圆柄改变方向   ·   从骨骼树选择关节查看受力细节"))];
+		SNew(SBox).MinDesiredWidth(168.f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(5, 2)[Label(TEXT("视口图层"))]
+			+ SVerticalBox::Slot().AutoHeight()[Toggles]
+			+ SVerticalBox::Slot().AutoHeight().Padding(6, 6, 6, 2)
+			[Label(TEXT("拖动红色圆柄调整来向"))]
+		]
+	];
 }
 
 TSharedRef<SWidget> SBoneHitPanel::PreviewSettings()
 {
-	using namespace WcHitPanel;
 	auto& Module = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FSinglePropertyParams Params;
 	Params.NamePlacement = EPropertyNamePlacement::Hidden;
@@ -384,7 +419,6 @@ TSharedRef<SWidget> SBoneHitPanel::PreviewSettings()
 
 TSharedRef<SWidget> SBoneHitPanel::SkeletonPanel()
 {
-	using namespace WcHitPanel;
 	return SNew(SVerticalBox)
 	+ SVerticalBox::Slot().AutoHeight().Padding(6, 4)
 	[
@@ -405,57 +439,60 @@ TSharedRef<SWidget> SBoneHitPanel::SkeletonPanel()
 	]
 	+ SVerticalBox::Slot().AutoHeight().Padding(6, 4)
 	[
-		SNew(STextBlock).AutoWrapText(true)
-		.Text_Lambda([this] { return SelectionMessage.IsEmpty() ? Text(TEXT("Ctrl 多选  ·  Shift 连选  ·  双击预览")) : FText::FromString(SelectionMessage); })
-	]
-	+ SVerticalBox::Slot().AutoHeight().Padding(4)
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
-		[SNew(SButton).Text(Text(TEXT("+ 命中骨骼"))).HAlign(HAlign_Center)
-			.ToolTipText(Text(TEXT("将选中项加入当前部位的「命中骨骼」，跳过已配置的骨骼。")))
-			.IsEnabled_Lambda([this] { return CanAddBone(false); })
-			.OnClicked_Lambda([this] { AddSelectedBones(false); return FReply::Handled(); })]
-		+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
-		[SNew(SButton).Text(Text(TEXT("+ 受影响骨骼"))).HAlign(HAlign_Center)
-			.ToolTipText(Text(TEXT("将选中项加入当前部位的「受影响骨骼」，跳过已有条目。新条目使用默认权重和延迟。")))
-			.IsEnabled_Lambda([this] { return CanAddBone(true); })
-			.OnClicked_Lambda([this] { AddSelectedBones(true); return FReply::Handled(); })]
-	]
-	+ SVerticalBox::Slot().AutoHeight().Padding(6, 2)[InheritanceRow(EChannel::Rotation)]
-	+ SVerticalBox::Slot().AutoHeight().Padding(6, 2)[InheritanceRow(EChannel::Position)]
-	+ SVerticalBox::Slot().AutoHeight().Padding(5, 2)
-	[
-		SNew(SHorizontalBox).IsEnabled(this, &SBoneHitPanel::CanEditInheritance)
-		+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
-		[SNew(SButton).Text(Text(TEXT("完全锁定"))).HAlign(HAlign_Center)
-			.ToolTipText(Text(TEXT("阻断选中关节从本部位父级继承的位置和旋转，保留基础动画。可能改变骨长。")))
-			.OnClicked_Lambda([this] { SetInheritance(0.f, EChannel::Both); return FReply::Handled(); })]
-		+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
-		[SNew(SButton).Text(Text(TEXT("恢复全部"))).HAlign(HAlign_Center)
-			.ToolTipText(Text(TEXT("清除当前部位对选中骨骼的旋转和位置继承设置")))
-			.OnClicked_Lambda([this] { SetInheritance({}, EChannel::Both); return FReply::Handled(); })]
+		SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		.Text_Lambda([this] { return SelectionMessage.IsEmpty() ? Text(TEXT("双击预览  ·  Ctrl / Shift 多选")) : FText::FromString(SelectionMessage); })
 	]
 	+ SVerticalBox::Slot().AutoHeight().Padding(6, 4)
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-		[SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]
+		[SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Text_Lambda([this]
 		{
 			const auto& Names = BoneTree->GetSelected();
-			if (Names.IsEmpty()) return FText::FromString(TEXT("当前部位   ") + RegionName(Region).ToString());
-			FString Summary = Names.Num() == 1 ? Names[0].ToString() : FString::Printf(TEXT("已选 %d 根"), Names.Num());
-			const int32 Hidden = BoneTree->GetFilteredCount();
-			if (Hidden) Summary += FString::Printf(TEXT("（含 %d 根已筛除）"), Hidden);
+			if (Names.IsEmpty()) return Text(TEXT("单击骨骼编辑映射和继承"));
+			const FString Summary = Names.Num() == 1 ? Names[0].ToString() : FString::Printf(TEXT("共选 %d 根"), Names.Num());
 			return FText::FromString(Summary + TEXT("  →  ") + RegionName(Region).ToString());
 		}).ToolTipText_Lambda([this]
 		{
 			return FText::FromString(FString::JoinBy(BoneTree->GetSelected(), TEXT(", "), [](FName Name) { return Name.ToString(); }));
 		})]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(SButton).Text(Text(TEXT("清空选择")))
-			.IsEnabled_Lambda([this] { return !BoneTree->GetSelected().IsEmpty(); })
+		[SNew(SButton).ContentPadding(FMargin(0, 2)).Text(Text(TEXT("清空选择")))
+			.Visibility_Lambda([this] { return BoneTree->GetSelected().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 			.OnClicked_Lambda([this] { BoneTree->ClearSelection(); return FReply::Handled(); })]
+	]
+	+ SVerticalBox::Slot().AutoHeight()
+	[
+		SNew(SVerticalBox)
+		.Visibility_Lambda([this] { return CanEditInheritance() ? EVisibility::Visible : EVisibility::Collapsed; })
+		+ SVerticalBox::Slot().AutoHeight().Padding(4)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
+			[SNew(SButton).ContentPadding(FMargin(0, 2)).Text(Text(TEXT("+ 命中骨骼"))).HAlign(HAlign_Center)
+				.ToolTipText(Text(TEXT("将选中项加入当前部位的「命中骨骼」，跳过已配置的骨骼。")))
+				.IsEnabled_Lambda([this] { return CanAddBone(false); })
+				.OnClicked_Lambda([this] { AddSelectedBones(false); return FReply::Handled(); })]
+			+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
+			[SNew(SButton).ContentPadding(FMargin(0, 2)).Text(Text(TEXT("+ 受影响骨骼"))).HAlign(HAlign_Center)
+				.ToolTipText(Text(TEXT("将选中项加入当前部位的「受影响骨骼」，跳过已有条目。新条目使用默认权重和延迟。")))
+				.IsEnabled_Lambda([this] { return CanAddBone(true); })
+				.OnClicked_Lambda([this] { AddSelectedBones(true); return FReply::Handled(); })]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(6, 2)[InheritanceRow(EChannel::Rotation)]
+		+ SVerticalBox::Slot().AutoHeight().Padding(6, 2)[InheritanceRow(EChannel::Position)]
+		+ SVerticalBox::Slot().AutoHeight().Padding(5, 2)
+		[
+			SNew(SHorizontalBox).IsEnabled(this, &SBoneHitPanel::CanEditInheritance)
+			+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
+			[SNew(SButton).ContentPadding(FMargin(6, 3)).Text(Text(TEXT("完全锁定"))).HAlign(HAlign_Center)
+				.ToolTipText(Text(TEXT("阻断选中关节从本部位父级继承的位置和旋转，保留基础动画。可能改变骨长。")))
+				.OnClicked_Lambda([this] { SetInheritance(0.f, EChannel::Both); return FReply::Handled(); })]
+			+ SHorizontalBox::Slot().FillWidth(1).Padding(1)
+			[SNew(SButton).ContentPadding(FMargin(6, 3)).Text(Text(TEXT("恢复全部"))).HAlign(HAlign_Center)
+				.ToolTipText(Text(TEXT("清除当前部位对选中骨骼的旋转和位置继承设置")))
+				.OnClicked_Lambda([this] { SetInheritance({}, EChannel::Both); return FReply::Handled(); })]
+		]
 	];
 }
 
@@ -487,7 +524,7 @@ void SBoneHitPanel::AddSelectedBones(bool bLink)
 	const auto Pending = BoneTree->GetSelected().FilterByPredicate([this, bLink](FName Name) { return CanAddName(Name, bLink); });
 	if (Pending.IsEmpty()) return;
 	const FScopedTransaction Transaction(FText::FromString(bLink ? TEXT("添加受影响骨骼") : TEXT("添加命中骨骼")));
-	auto* Property = WcHitPanel::RegionsProperty();
+	auto* Property = RegionsProperty();
 	Config->Modify();
 	Config->PreEditChange(Property);
 	auto& Target = Config->Regions[Region];
@@ -515,7 +552,6 @@ bool SBoneHitPanel::CanEditInheritance() const
 
 TSharedRef<SWidget> SBoneHitPanel::InheritanceRow(EChannel Channel)
 {
-	using namespace WcHitPanel;
 	const bool bPosition = Channel == EChannel::Position;
 	return SNew(SHorizontalBox).IsEnabled(this, &SBoneHitPanel::CanEditInheritance)
 		.ToolTipText(Text(bPosition ? TEXT("0 保持基础动画位置，1 跟随父级。补偿可能改变骨长。")
@@ -530,9 +566,9 @@ TSharedRef<SWidget> SBoneHitPanel::InheritanceRow(EChannel Channel)
 				if (Commit != ETextCommit::OnCleared && SelectedWeight(Channel) != Weight) SetInheritance(Weight, Channel);
 			})]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 1, 0)
-		[SNew(SButton).Text(Text(TEXT("阻断"))).OnClicked_Lambda([this, Channel] { SetInheritance(0.f, Channel); return FReply::Handled(); })]
+		[SNew(SButton).ContentPadding(FMargin(0, 2)).Text(Text(TEXT("阻断"))).OnClicked_Lambda([this, Channel] { SetInheritance(0.f, Channel); return FReply::Handled(); })]
 		+ SHorizontalBox::Slot().AutoWidth()
-		[SNew(SButton).Text(Text(TEXT("恢复"))).OnClicked_Lambda([this, Channel] { SetInheritance({}, Channel); return FReply::Handled(); })];
+		[SNew(SButton).ContentPadding(FMargin(0, 2)).Text(Text(TEXT("恢复"))).OnClicked_Lambda([this, Channel] { SetInheritance({}, Channel); return FReply::Handled(); })];
 }
 
 TOptional<float> SBoneHitPanel::SelectedWeight(EChannel Channel) const
@@ -555,7 +591,7 @@ TSharedPtr<SWidget> SBoneHitPanel::InheritanceMenu()
 	FMenuBuilder Menu(true, nullptr);
 	auto Entry = [&](const TCHAR* Title, TOptional<float> Weight, EChannel Channel)
 	{
-		Menu.AddMenuEntry(WcHitPanel::Text(Title), FText(), FSlateIcon(),
+		Menu.AddMenuEntry(Text(Title), FText(), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateSP(this, &SBoneHitPanel::SetInheritance, Weight, Channel)));
 	};
 	Menu.BeginSection(NAME_None, RegionName(Region));
@@ -564,7 +600,7 @@ TSharedPtr<SWidget> SBoneHitPanel::InheritanceMenu()
 	Menu.EndSection();
 	for (auto Channel : {EChannel::Rotation, EChannel::Position})
 	{
-		Menu.BeginSection(NAME_None, WcHitPanel::Text(Channel == EChannel::Position ? TEXT("位置继承") : TEXT("旋转继承")));
+		Menu.BeginSection(NAME_None, Text(Channel == EChannel::Position ? TEXT("位置继承") : TEXT("旋转继承")));
 		Entry(TEXT("阻断继承"), 0.f, Channel);
 		Entry(TEXT("继承 25%"), .25f, Channel);
 		Entry(TEXT("继承 50%"), .5f, Channel);
@@ -602,8 +638,8 @@ void SBoneHitPanel::SetInheritance(TOptional<float> Weight, EChannel Channel)
 		++Changed;
 	}
 	if (!Changed) return;
-	const FScopedTransaction Transaction(WcHitPanel::Text(TEXT("设置受击继承")));
-	auto* Property = WcHitPanel::RegionsProperty();
+	const FScopedTransaction Transaction(Text(TEXT("设置受击继承")));
+	auto* Property = RegionsProperty();
 	Config->Modify();
 	Config->PreEditChange(Property);
 	Rules = MoveTemp(Updated);
@@ -634,7 +670,6 @@ void SBoneHitPanel::UpdateMissingBones()
 
 TSharedRef<SWidget> SBoneHitPanel::Transport()
 {
-	using namespace WcHitPanel;
 	auto Speeds = SNew(SUniformGridPanel).SlotPadding(FMargin(1));
 	int32 Column = 0;
 	for (float Speed : { .1f, .25f, .5f, 1.f })
@@ -642,23 +677,24 @@ TSharedRef<SWidget> SBoneHitPanel::Transport()
 		Speeds->AddSlot(Column++, 0)[Choice(*FString::Printf(TEXT("%gx"), Speed),
 			[this, Speed] { return View->Rate == Speed; }, [this, Speed] { View->Rate = Speed; })];
 	}
-	return SNew(SVerticalBox)
+	return SNew(SVerticalBox).IsEnabled_Lambda([this] { return View->GetPreview().Duration > 0.; })
 	+ SVerticalBox::Slot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0)
-		[SNew(SButton).Text_Lambda([this] { return Text(View->IsPlaying() ? TEXT("暂停") : TEXT("播放")); })
+		[SNew(SButton).ContentPadding(FMargin(3, 2)).ToolTipText(Text(TEXT("从峰值开始时重新播放，暂停后继续（视口内按空格）")))
+			.Text_Lambda([this] { return Text(View->IsPlaying() ? TEXT("暂停") : TEXT("播放")); })
 			.OnClicked_Lambda([this] { View->TogglePlay(); return FReply::Handled(); })]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0)
-		[SNew(SButton).Text(Text(TEXT("峰值定格")))
-			.ToolTipText(Text(TEXT("定格到自身旋转最大的骨骼达峰时刻，修改参数时跟随新峰值")))
+		[SNew(SButton).ContentPadding(FMargin(2, 2)).Text(Text(TEXT("峰值定格")))
+			.ToolTipText(Text(TEXT("跟随自身转角最大的骨骼峰值（视口内按 Home）")))
 			.ButtonColorAndOpacity_Lambda([this] { return View->IsTracking(NAME_None) ? FLinearColor(.08f,.5f,.7f) : FLinearColor::White; })
 			.OnClicked_Lambda([this] { View->HoldPeak(); return FReply::Handled(); })]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0).VAlign(VAlign_Center)
 		[SNew(SCheckBox).IsChecked(ECheckBoxState::Checked)
 			.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { View->bLoop = State == ECheckBoxState::Checked; })
 			[SNew(STextBlock).Text(Text(TEXT("循环")))]]
-		+ SHorizontalBox::Slot().FillWidth(1).HAlign(HAlign_Right)[Speeds]
+		+ SHorizontalBox::Slot().FillWidth(1).Padding(10, 0, 0, 0)[Speeds]
 	]
 	+ SVerticalBox::Slot().AutoHeight().Padding(0, 5)
 	[
@@ -676,76 +712,158 @@ TSharedRef<SWidget> SBoneHitPanel::Transport()
 	];
 }
 
+TSharedRef<SWidget> SBoneHitPanel::ReadingsPanel()
+{
+	auto Header = SNew(SHorizontalBox);
+	Header->AddSlot().FillWidth(2.25f).VAlign(VAlign_Center)[Label(TEXT("骨骼"))];
+	for (int32 Column = 0; Column < 5; ++Column)
+	{
+		Header->AddSlot().FillWidth(1).HAlign(HAlign_Right).VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text_Lambda([this, Column]
+			{
+				static const TCHAR* Angles[] = { TEXT("自身"), TEXT("继承"), TEXT("补偿"), TEXT("合成"), TEXT("峰值") };
+				static const TCHAR* Positions[] = { TEXT("位移"), TEXT("补偿"), TEXT("原骨长"), TEXT("现骨长"), TEXT("变化") };
+				return Text(bPositionReadings ? Positions[Column] : Angles[Column]);
+			})
+		];
+	}
+	return SNew(SVerticalBox)
+	+ SVerticalBox::Slot().AutoHeight().Padding(6, 5)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1)
+		[Choice(TEXT("骨骼旋转 °"), [this] { return !bPositionReadings; }, [this] { SetReadingMode(false); })]
+		+ SHorizontalBox::Slot().FillWidth(1).Padding(2, 0)
+		[Choice(TEXT("关节位置 cm"), [this] { return bPositionReadings; }, [this] { SetReadingMode(true); })]
+		+ SHorizontalBox::Slot().FillWidth(1).HAlign(HAlign_Right).VAlign(VAlign_Center)
+		[Label(TEXT("点击定格"))]
+	]
+	+ SVerticalBox::Slot().AutoHeight().Padding(8, 0)
+	[
+		SNew(STextBlock).ColorAndOpacity(FLinearColor(1.f,.25f,.18f))
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.Visibility_Lambda([this] { return MissingBones.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		.Text_Lambda([this] { return FText::FromString(MissingBones); })
+		.ToolTipText_Lambda([this] { return FText::FromString(MissingBones); })
+	]
+	+ SVerticalBox::Slot().AutoHeight().Padding(8, 0)
+	[
+		SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(FLinearColor(1.f,.55f,.15f))
+		.Visibility_Lambda([this] { return View->GetPreview().Warning.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		.Text_Lambda([this] { return FText::FromString(View->GetPreview().Warning); })
+	]
+	+ SVerticalBox::Slot().AutoHeight()
+	[
+		SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder")).Padding(FMargin(8, 5, 20, 5))
+		.ToolTipText_Lambda([this]
+		{
+			return Text(bPositionReadings ? TEXT("相对基础姿势的位移与本级补偿距离。骨长变化为正表示拉长，为负表示缩短。")
+				: TEXT("自身为直接受击，继承为保留的父级旋转，补偿为抵消的转角，合成为最终角差。带 * 的橙色峰值表示已限幅。"));
+		})
+		[Header]
+	]
+	+ SVerticalBox::Slot().FillHeight(1)
+	[
+		SNew(SScrollBox).ScrollBarAlwaysVisible(true).ScrollBarThickness(FVector2D(8, 8))
+		+ SScrollBox::Slot()[SAssignNew(Rows, SVerticalBox)]
+	];
+}
+
+void SBoneHitPanel::SetReadingMode(bool bPosition)
+{
+	// 两种读数共用行与滚动位置，切换时不重新生成命中或改变播放进度。
+	bPositionReadings = bPosition;
+}
+
+FText SBoneHitPanel::ReadingText(int32 Index, int32 Column) const
+{
+	const auto& Data = View->GetPreview().Readings;
+	if (!Data.IsValidIndex(Index) || Data[Index].bMissing) return Text(TEXT("—"));
+	const auto& R = Data[Index];
+	const double Values[] = { R.Current, R.Inherited, R.Compensation, R.InheritedPoseAngle, R.Peak };
+	const double Distances[] = { R.Displacement, R.CorrectionDistance, R.BaseLength, R.CurrentLength, R.LengthChange };
+	const double Value = bPositionReadings ? Distances[Column] : Values[Column];
+	if (!bPositionReadings && Column == 4 && R.bLimited) return Text(*FString::Printf(TEXT("%.2f*"), Value));
+	if (FMath::Abs(Value) < .005) return Text(TEXT("0.00"));
+	return Text(*(bPositionReadings && Column == 4 ? FString::Printf(TEXT("%+.2f"), Value) : FString::Printf(TEXT("%.2f"), Value)));
+}
+
+FSlateColor SBoneHitPanel::ReadingColor(int32 Index, int32 Column) const
+{
+	const auto& Data = View->GetPreview().Readings;
+	if (!Data.IsValidIndex(Index)) return FSlateColor::UseForeground();
+	const auto& R = Data[Index];
+	if (R.bMissing) return FLinearColor(1.f,.32f,.18f);
+	if (Column == 4)
+	{
+		if (!bPositionReadings && R.bLimited) return FLinearColor(1.f,.55f,.15f);
+		if (bPositionReadings && FMath::Abs(R.LengthChange) >= .005)
+			return R.LengthChange > 0. ? FLinearColor(1.f,.3f,.2f) : FLinearColor(.3f,.65f,1.f);
+	}
+	if (!bPositionReadings && Column == 3) return FLinearColor(.34f,.82f,.92f);
+	return FSlateColor::UseForeground();
+}
+
+FText SBoneHitPanel::ReadingTip(int32 Index) const
+{
+	const auto& Data = View->GetPreview().Readings;
+	if (!Data.IsValidIndex(Index)) return FText::GetEmpty();
+	const auto& R = Data[Index];
+	if (R.bMissing) return Text(*FString::Printf(TEXT("%s  ·  模型缺少此骨骼"), *R.Bone.ToString()));
+	const FString Peak = R.Peak > 0. ? FString::Printf(TEXT("自身峰值 %.2f°  ·  %.1f ms"), R.Peak, R.PeakTime * 1000.) : TEXT("无自身峰值");
+	return Text(*FString::Printf(TEXT("%s  ·  %s%s\n旋转继承 %g%%  ·  位置继承 %g%%"), *R.Bone.ToString(), *Peak,
+		R.bLimited ? TEXT("  ·  已限幅") : TEXT(""), R.InheritWeight * 100.f, R.PositionWeight * 100.f));
+}
+
 void SBoneHitPanel::PopulateRows()
 {
-	using namespace WcHitPanel;
+	// 拖动方向时每帧都会重算读数。按行索引绑定，数量未变时复用所有控件。
+	const auto& Data = View->GetPreview().Readings;
+	if (Rows->NumSlots() == Data.Num()) return;
 	Rows->ClearChildren();
-	auto AddCell = [](const TSharedRef<SHorizontalBox>& Line, float Width, TSharedRef<SWidget> Widget)
+	for (int32 Index = 0; Index < Data.Num(); ++Index)
 	{
-		Line->AddSlot().FillWidth(Width).VAlign(VAlign_Center).Padding(2, 2)[Widget];
-	};
-	auto Header = SNew(SHorizontalBox);
-	AddCell(Header, 2.f, Label(TEXT("骨骼")));
-	for (const auto* Name : { TEXT("自身"), TEXT("继承"), TEXT("补偿"), TEXT("合成"), TEXT("峰值"), TEXT("限幅") }) AddCell(Header, 1.f, Label(Name));
-	Rows->AddSlot().AutoHeight().Padding(6, 0)[Header];
-	for (const auto& Reading : View->GetPreview().Readings)
-	{
-		const FName Name = Reading.Bone;
-		auto Line = SNew(SHorizontalBox);
-		Line->SetToolTipText(Text(*FString::Printf(TEXT("%s   旋转继承 %g%%   位置继承 %g%%"), *Name.ToString(),
-			Reading.InheritWeight * 100.f, Reading.PositionWeight * 100.f)));
-		AddCell(Line, 2.f, SNew(SButton).Text(FText::FromName(Name)).IsEnabled(Reading.Peak > 0.)
-			.ButtonColorAndOpacity_Lambda([this, Name] { return View->IsTracking(Name) ? FLinearColor(.08f,.5f,.7f) : FLinearColor::White; })
-			.ToolTipText(Text(*FString::Printf(TEXT("%s   %.1f ms"), *Name.ToString(), Reading.PeakTime * 1000.)))
-			.OnClicked_Lambda([this, Name] { View->HoldPeak(Name); return FReply::Handled(); }));
-		for (auto Field : { &FWcHitBoneReading::Current, &FWcHitBoneReading::Inherited, &FWcHitBoneReading::Compensation,
-			&FWcHitBoneReading::InheritedPoseAngle, &FWcHitBoneReading::Peak })
+		auto Line = SNew(SHorizontalBox).ToolTipText(this, &SBoneHitPanel::ReadingTip, Index);
+		Line->AddSlot().FillWidth(2.25f).VAlign(VAlign_Center)
+		[
+			SNew(SButton).ContentPadding(FMargin(4, 2)).HAlign(HAlign_Left)
+			.Visibility_Lambda([this, Index]
+			{
+				const auto& Items = View->GetPreview().Readings;
+				return Items.IsValidIndex(Index) && Items[Index].Peak > 0. ? EVisibility::Visible : EVisibility::HitTestInvisible;
+			})
+			.ButtonColorAndOpacity_Lambda([this, Index]
+			{
+				const auto& Items = View->GetPreview().Readings;
+				if (!Items.IsValidIndex(Index) || Items[Index].Peak <= 0.) return FLinearColor::Transparent;
+				return View->IsTracking(Items[Index].Bone) ? FLinearColor(.08f,.5f,.7f) : FLinearColor::White;
+			})
+			.OnClicked_Lambda([this, Index]
+			{
+				const auto& Items = View->GetPreview().Readings;
+				if (Items.IsValidIndex(Index)) View->HoldPeak(Items[Index].Bone);
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.Text_Lambda([this, Index]
+				{
+					const auto& Items = View->GetPreview().Readings;
+					return Items.IsValidIndex(Index) ? FText::FromName(Items[Index].Bone) : FText::GetEmpty();
+				})
+			]
+		];
+		for (int32 Column = 0; Column < 5; ++Column)
 		{
-			AddCell(Line, 1.f, SNew(STextBlock).Text_Lambda([this, Name, Field]
-			{
-				const auto* Row = View->GetPreview().Readings.FindByPredicate([Name](const auto& R) { return R.Bone == Name; });
-				return Row && !Row->bMissing ? Text(*FString::Printf(TEXT("%.2f°"), Row->*Field)) : Text(TEXT("—"));
-			}));
+			Line->AddSlot().FillWidth(1).VAlign(VAlign_Center).HAlign(HAlign_Right)
+			[
+				SNew(STextBlock).Font(FAppStyle::GetFontStyle("SmallFont"))
+				.Text(this, &SBoneHitPanel::ReadingText, Index, Column)
+				.ColorAndOpacity(this, &SBoneHitPanel::ReadingColor, Index, Column)
+			];
 		}
-		AddCell(Line, 1.f, SNew(STextBlock)
-			.ColorAndOpacity(Reading.bLimited || Reading.bMissing ? FLinearColor(1.f, .55f, .15f) : FLinearColor(.4f, .8f, .7f))
-			.Text(Text(Reading.bMissing ? TEXT("缺失") : Reading.bLimited ? TEXT("已限幅") : TEXT("正常"))));
-		Rows->AddSlot().AutoHeight().Padding(6, 0)[Line];
-	}
-	if (View->GetPreview().Readings.IsEmpty()) return;
-	Rows->AddSlot().AutoHeight().Padding(8, 9, 8, 4)
-	[SNew(STextBlock).Text(Text(TEXT("关节位置   ·   厘米"))).Font(FAppStyle::GetFontStyle("NormalFontBold"))
-		.ToolTipText(Text(TEXT("位移相对基础动画。补偿为当前关节的修正距离。骨长为到父关节的距离，正值表示拉长，负值表示缩短。")))];
-	auto Positions = SNew(SHorizontalBox);
-	AddCell(Positions, 2.f, Label(TEXT("骨骼")));
-	for (auto* Caption : {TEXT("位移"), TEXT("补偿"), TEXT("原骨长"), TEXT("现骨长"), TEXT("变化")})
-		AddCell(Positions, 1.2f, Label(Caption));
-	Rows->AddSlot().AutoHeight().Padding(6, 0)[Positions];
-	for (const auto& Reading : View->GetPreview().Readings)
-	{
-		const FName Name = Reading.Bone;
-		auto Line = SNew(SHorizontalBox);
-		AddCell(Line, 2.f, SNew(STextBlock).Text(FText::FromName(Name)).ToolTipText(FText::FromName(Name)));
-		auto GetRow = [this, Name] { return View->GetPreview().Readings.FindByPredicate([Name](const auto& R) { return R.Bone == Name; }); };
-		for (auto Field : {&FWcHitBoneReading::Displacement, &FWcHitBoneReading::CorrectionDistance,
-			&FWcHitBoneReading::BaseLength, &FWcHitBoneReading::CurrentLength, &FWcHitBoneReading::LengthChange})
-		{
-			const bool bChange = Field == &FWcHitBoneReading::LengthChange;
-			AddCell(Line, 1.2f, SNew(STextBlock).Text_Lambda([GetRow, Field, bChange]
-			{
-				const auto* Row = GetRow();
-				if (!Row || Row->bMissing) return Text(TEXT("—"));
-				const double Value = Row->*Field;
-				if (FMath::Abs(Value) < .005) return Text(TEXT("0.00"));
-				return Text(*(bChange ? FString::Printf(TEXT("%+.2f"), Value) : FString::Printf(TEXT("%.2f"), Value)));
-			}).ColorAndOpacity_Lambda([GetRow, bChange]
-			{
-				const auto* Row = GetRow();
-				if (bChange && Row && FMath::Abs(Row->LengthChange) >= .005)
-					return FSlateColor(Row->LengthChange > 0. ? FLinearColor(1.f,.25f,.2f) : FLinearColor(.3f,.65f,1.f));
-				return FSlateColor::UseForeground();
-			}));
-		}
-		Rows->AddSlot().AutoHeight().Padding(6, 0)[Line];
+		Rows->AddSlot().AutoHeight().Padding(8, 2)[Line];
 	}
 }

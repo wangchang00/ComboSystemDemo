@@ -4,20 +4,11 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "GameAnimationSample/Animation/WcBoneHitReactionConfig.h"
+#include "GameAnimationSample/Animation/BoneHit/WcBoneHitReactionConfig.h"
 
-// Route the editor selection to the same nearest configured ancestor as AddHit.
 int32 FWcBoneHitPreview::FindRegion(const USkeletalMesh* Mesh, const UWcBoneHitReactionConfig& Config, FName Bone)
 {
-	if (!Mesh) return INDEX_NONE;
-	const auto& Ref = Mesh->GetRefSkeleton();
-	for (int32 Id = Ref.FindBoneIndex(Bone); Id != INDEX_NONE; Id = Ref.GetParentIndex(Id))
-	{
-		const FName Parent = Ref.GetBoneName(Id);
-		const int32 Index = Config.Regions.IndexOfByPredicate([Parent](const auto& R) { return R.HitBones.Contains(Parent); });
-		if (Index != INDEX_NONE) return Index;
-	}
-	return INDEX_NONE;
+	return Config.FindRegion(Mesh, Bone);
 }
 
 void FWcBoneHitPreview::Build(const USkeletalMeshComponent& Source, const UWcBoneHitReactionConfig& Config,
@@ -68,10 +59,8 @@ void FWcBoneHitPreview::Build(const USkeletalMeshComponent& Source, const UWcBon
 	FWcBoneHitRotations Raw, Clamped;
 	auto Measure = [&](double Time)
 	{
-		auto Copy = Hit;
-		Copy.Sample(Time, 90.f, Raw, true);
-		Copy = Hit;
-		Copy.Sample(Time, Limit, Clamped, true);
+		Hit.SampleAtTime(Time, 90.f, Raw, true);
+		Hit.SampleAtTime(Time, Limit, Clamped, true);
 		for (auto& Row : Readings)
 		{
 			const double Angle = FMath::RadiansToDegrees(Clamped.Direct.FindRef(Row.Bone, FVector::ZeroVector).Size());
@@ -113,8 +102,7 @@ void FWcBoneHitPreview::Seek(double Seconds, USkeletalMeshComponent& Source, UPo
 	Position = FMath::Clamp(Seconds, 0., Duration);
 	if (!Output.RequiredBones.IsValid()) return;
 	FWcBoneHitRotations Rotations;
-	auto Copy = Hit;
-	Copy.Sample(Position, Limit, Rotations);
+	Hit.SampleAtTime(Position, Limit, Rotations);
 	FMemMark Mark(FMemStack::Get());
 	FCompactPose Pose;
 	Pose.SetBoneContainer(&Output.RequiredBones);

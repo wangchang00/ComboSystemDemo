@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AnimGraphNode_Base.h"
-#include "GameAnimationSample/Animation/AnimNode_WcBoneHitReaction.h"
+#include "GameAnimationSample/Animation/BoneHit/AnimNode_WcBoneHitReaction.h"
 #include "AnimGraphNode_WcBoneHitReaction.generated.h"
 
 UCLASS(meta=(Keywords="Wc Bone Hit Reaction 局部骨骼受击"))
